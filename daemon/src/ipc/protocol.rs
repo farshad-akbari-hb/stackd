@@ -279,6 +279,11 @@ pub struct PrSubmitReviewParams {
     pub event: String,
     #[serde(default)]
     pub body: Option<String>,
+    /// Bundled inline comments. Empty for verdict-only reviews; the
+    /// pending-review UI populates this from its local draft buffer
+    /// so submitting bundles every draft into one atomic POST.
+    #[serde(default)]
+    pub comments: Vec<stackd_shared::DraftComment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

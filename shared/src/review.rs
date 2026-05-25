@@ -35,3 +35,22 @@ pub enum ReviewEvent {
     RequestChanges,
     Comment,
 }
+
+/// A pending inline-review comment, ready to be bundled into a review
+/// submission. Mirrors GitHub's draft-review-comment shape one-to-one:
+/// `path` is repo-relative, `line` is the line in the file the comment
+/// anchors to, `side` is "LEFT" for BASE/old or "RIGHT" for HEAD/new.
+///
+/// The GUI's pending-review buffer holds a `Vec<DraftComment>`;
+/// `ReviewClient::submit_review` accepts the same vec and forwards it
+/// to GitHub's `POST /pulls/{n}/reviews` endpoint, which atomically
+/// creates the review with all comments attached (one notification
+/// for the reviewee, not one per comment).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "gui/src/ipc/generated/DraftComment.ts")]
+pub struct DraftComment {
+    pub path: String,
+    pub line: u32,
+    pub side: String,
+    pub body: String,
+}

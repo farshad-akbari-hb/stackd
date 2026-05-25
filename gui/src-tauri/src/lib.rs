@@ -171,11 +171,16 @@ async fn pr_submit_review(
     pr_number: u32,
     event: String,
     body: Option<String>,
+    // Optional bundled inline comments (Phase A: shape mirrors
+    // shared::DraftComment — path/line/side/body). Empty array gives
+    // a verdict-only review.
+    #[allow(non_snake_case)] comments: Option<Vec<serde_json::Value>>,
     state: State<'_, DaemonClient>,
 ) -> Result<Value, String> {
     let params = serde_json::json!({
         "owner": owner, "repo": repo, "pr_number": pr_number,
         "event": event, "body": body,
+        "comments": comments.unwrap_or_default(),
     });
     state.call("pr.submit_review", Some(params)).await
 }

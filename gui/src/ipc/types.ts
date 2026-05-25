@@ -46,6 +46,7 @@ export type { DiffMode } from "./generated/DiffMode";
 export type { ReviewThread } from "./generated/ReviewThread";
 export type { ReviewComment } from "./generated/ReviewComment";
 export type { ReviewEvent } from "./generated/ReviewEvent";
+export type { DraftComment } from "./generated/DraftComment";
 
 export interface StackUpdatedData {
   repo_path: string;

@@ -492,7 +492,14 @@ async fn handle_pr_submit_review(
     };
     ctx.app
         .reviews
-        .submit_review(&p.owner, &p.repo, p.pr_number, event, p.body.as_deref())
+        .submit_review(
+            &p.owner,
+            &p.repo,
+            p.pr_number,
+            event,
+            p.body.as_deref(),
+            p.comments,
+        )
         .await
         .map_err(|e| RpcError::internal(format!("submit_review: {e}")))?;
     ctx.events().publish(Event {

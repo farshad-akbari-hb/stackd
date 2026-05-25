@@ -16,7 +16,7 @@ pub mod reviews;
 
 pub use client::{auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient};
 pub use poller::PollerHandle;
-pub use reviews::{MockReviewClient, ReviewClient};
+pub use reviews::{MockReviewClient, OctocrabReviewClient, ReviewClient};
 
 // Forward-looking re-exports for callers outside this crate (CLI in
 // v1.1, third-party integrators). Allowed dead even when the daemon

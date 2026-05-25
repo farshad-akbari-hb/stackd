@@ -19,7 +19,8 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use crate::github::{
-    auth_token_from_gh, GhClient, MockGhClient, MockReviewClient, OctocrabGhClient, ReviewClient,
+    auth_token_from_gh, GhClient, MockGhClient, MockReviewClient, OctocrabGhClient,
+    OctocrabReviewClient, ReviewClient,
 };
 use crate::ipc::EventBus;
 use crate::journal::Journal;
@@ -39,6 +40,7 @@ pub struct AppState {
 impl AppState {
     pub async fn new(events: EventBus) -> Arc<Self> {
         let gh = build_gh_client().await;
+        let reviews = build_review_client().await;
         let journal_path = crate::paths::data_dir()
             .expect("data_dir")
             .join("journal.sqlite");
@@ -61,7 +63,7 @@ impl AppState {
             events,
             journal,
             label_adapter: Arc::new(MockLabelAdapter::new()),
-            reviews: Arc::new(MockReviewClient::new()),
+            reviews,
         })
     }
 
@@ -105,6 +107,46 @@ async fn build_gh_client() -> Arc<dyn GhClient> {
         Err(err) => {
             tracing::warn!(?err, "gh auth token failed; falling back to mock");
             Arc::new(MockGhClient::new())
+        }
+    }
+}
+
+/// Pick a review client the same way `build_gh_client` picks the read
+/// client. The two are independent — `STACKD_REVIEWS=mock` is an
+/// explicit override even when you have a token (useful for UI dev
+/// against a fixture repo where you don't want to spam real PRs with
+/// test approvals).
+async fn build_review_client() -> Arc<dyn ReviewClient> {
+    if std::env::var("STACKD_REVIEWS").as_deref() == Ok("mock") {
+        tracing::info!("STACKD_REVIEWS=mock — using mock review client");
+        return Arc::new(MockReviewClient::new());
+    }
+    if std::env::var("STACKD_GITHUB_MOCK").is_ok() {
+        // Honor the umbrella read-side mock flag too so we never half-
+        // mock (real reviews against mocked PR data is just confusing).
+        tracing::info!("STACKD_GITHUB_MOCK set — using mock review client");
+        return Arc::new(MockReviewClient::new());
+    }
+    match auth_token_from_gh().await {
+        Ok(Some(token)) => match OctocrabReviewClient::new(token) {
+            Ok(c) => {
+                tracing::info!("review client: octocrab (gh auth token)");
+                Arc::new(c)
+            }
+            Err(err) => {
+                tracing::warn!(?err, "octocrab review init failed; falling back to mock");
+                Arc::new(MockReviewClient::new())
+            }
+        },
+        Ok(None) => {
+            tracing::info!(
+                "no gh auth token — using mock review client (set STACKD_GITHUB_TOKEN or run `gh auth login` to enable real reviews)"
+            );
+            Arc::new(MockReviewClient::new())
+        }
+        Err(err) => {
+            tracing::warn!(?err, "gh auth token failed; falling back to mock reviews");
+            Arc::new(MockReviewClient::new())
         }
     }
 }

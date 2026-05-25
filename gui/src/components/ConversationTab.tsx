@@ -93,6 +93,10 @@ export function ConversationTab({
           prNumber,
           event: event.toLowerCase(),
           body: reviewBody || null,
+          // No bundled comments from this entry point — drafts come
+          // through the pending-review buffer in Phase C. Pass an
+          // empty array so the daemon's strict params still validate.
+          comments: [],
         });
         setReviewBody("");
         setStatus(`review submitted: ${event}`);

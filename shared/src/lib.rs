@@ -14,7 +14,7 @@ pub use commits::BranchCommit;
 pub use diff::{DiffMode, FileDiff, FileStatus};
 pub use pr::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
-pub use review::{ReviewComment, ReviewEvent, ReviewThread};
+pub use review::{DraftComment, ReviewComment, ReviewEvent, ReviewThread};
 pub use stack::{Branch, Stack};
 
 /// Crate-level version string, used by the daemon's startup banner
@@ -57,6 +57,7 @@ mod tests {
         ReviewThread::export(&cfg).expect("export ReviewThread");
         ReviewComment::export(&cfg).expect("export ReviewComment");
         ReviewEvent::export(&cfg).expect("export ReviewEvent");
+        DraftComment::export(&cfg).expect("export DraftComment");
         BranchCommit::export(&cfg).expect("export BranchCommit");
         pr::ChecksCounts::export(&cfg).expect("export ChecksCounts");
     }
