@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { PipelineButton } from "@/components/PipelineButton";
 import { useDaemon } from "@/ipc";
 import type { Branch, BranchCommit, FileDiff, Stack } from "@/ipc";
 
@@ -87,9 +87,9 @@ function Header({
           {updatedText && <> · {updatedText}</>}
         </div>
       </div>
-      <Button size="sm" onClick={onOpenReview}>
+      <PipelineButton density="wide" onClick={onOpenReview}>
         Review changes →
-      </Button>
+      </PipelineButton>
     </div>
   );
 }

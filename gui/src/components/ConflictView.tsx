@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { PipelineButton } from "@/components/PipelineButton";
 
 import { MergeView, type ThreeWaySources } from "@/components/MergeView";
 import { useDaemon, type DaemonEvent, type RestackState } from "@/ipc";
@@ -151,13 +152,13 @@ export function ConflictView() {
             ? `editing ${state.files[activeIndex]?.path ?? ""}`
             : "use the editor above to stage a resolution"}
         </span>
-        <Button
-          size="sm"
+        <PipelineButton
+          density="dialog"
           onClick={onContinue}
           disabled={busy || state?.kind !== "conflict"}
         >
           Continue restack
-        </Button>
+        </PipelineButton>
       </footer>
 
       {continueOutput && (

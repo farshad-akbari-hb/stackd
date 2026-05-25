@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { PipelineButton } from "@/components/PipelineButton";
 import { Input } from "@/components/ui/input";
 import { useDaemon } from "@/ipc";
 
@@ -99,11 +100,15 @@ export function OnboardingScreen({
               onChange={(e) => setPath(e.target.value)}
               placeholder="/absolute/path/to/repo"
               spellCheck={false}
-              className="font-mono text-[12px]"
+              className="h-10 font-mono text-[12px]"
             />
-            <Button onClick={submit} disabled={busy || !path.trim()}>
+            <PipelineButton
+              density="empty"
+              onClick={submit}
+              disabled={busy || !path.trim()}
+            >
               Open
-            </Button>
+            </PipelineButton>
           </div>
           <Button variant="ghost" size="sm" onClick={onDismiss}>
             Skip — I'll add a repo later

@@ -37,6 +37,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { PipelineButton } from "@/components/PipelineButton";
 import type { MergeStrategy } from "@/hooks/useSettings";
 
 export interface MergeTarget {
@@ -227,14 +228,17 @@ gs stack submit`}
         </div>
 
         <DialogFooter className="gap-2">
-          <Button
-            variant="ghost"
+          <PipelineButton
+            density="dialog"
+            variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={running}
+            className="text-muted-foreground"
           >
             Cancel
-          </Button>
-          <Button
+          </PipelineButton>
+          <PipelineButton
+            density="dialog"
             disabled={running || selected.length === 0}
             onClick={async () => {
               setRunning(true);
@@ -247,7 +251,7 @@ gs stack submit`}
             }}
           >
             {confirmLabel}
-          </Button>
+          </PipelineButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

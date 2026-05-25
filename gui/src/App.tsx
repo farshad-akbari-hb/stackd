@@ -33,7 +33,7 @@ import { PrDetail } from "@/components/PrDetail";
 import { SettingsView } from "@/components/SettingsView";
 import { SidebarShell, type Screen } from "@/components/SidebarShell";
 import { TopBar } from "@/components/TopBar";
-import { Button } from "@/components/ui/button";
+import { PipelineButton } from "@/components/PipelineButton";
 import { useSettings, type MergeStrategy } from "@/hooks/useSettings";
 import {
   useDaemon,
@@ -52,6 +52,7 @@ function App() {
   const [merging, setMerging] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingTargets, setPendingTargets] = useState<MergeTarget[]>([]);
+  const [restacking, setRestacking] = useState(false);
   const { settings } = useSettings();
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -141,6 +142,20 @@ function App() {
     [stack],
   );
 
+  /** Stack-wide restack (matches the toolbar's Restack button). On
+   *  conflict the daemon emits restack.state; ConflictView picks it up
+   *  via its own subscription. */
+  const onRestack = useCallback(async () => {
+    setRestacking(true);
+    try {
+      await invoke("restack_start", { scope: "stack", name: null });
+    } catch (e) {
+      console.error("restack failed", e);
+    } finally {
+      setRestacking(false);
+    }
+  }, []);
+
   const onMergeStack = useCallback(() => {
     const targets = buildMergeTargets();
     if (targets.length === 0) {
@@ -198,10 +213,12 @@ function App() {
               refreshing={refreshing}
               connected={status === "connected"}
               merging={merging}
+              restacking={restacking}
               realMerges={settings.enableRealMerges}
               selectedBranch={selectedBranch}
               onSelectBranch={setSelectedBranch}
               onRefresh={refreshStack}
+              onRestack={onRestack}
               onMergeStack={onMergeStack}
               onOpenReview={() => setScreen("review")}
               branchFont={settings.branchFont}
@@ -253,10 +270,12 @@ function StackScreen({
   refreshing,
   connected,
   merging,
+  restacking,
   realMerges,
   selectedBranch,
   onSelectBranch,
   onRefresh,
+  onRestack,
   onMergeStack,
   onOpenReview,
   branchFont,
@@ -268,10 +287,12 @@ function StackScreen({
   refreshing: boolean;
   connected: boolean;
   merging: boolean;
+  restacking: boolean;
   realMerges: boolean;
   selectedBranch: string | null;
   onSelectBranch: (name: string) => void;
   onRefresh: () => void;
+  onRestack: () => void;
   onMergeStack: () => void;
   onOpenReview: () => void;
   branchFont: "mono" | "serif";
@@ -295,17 +316,26 @@ function StackScreen({
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
+          <PipelineButton
             variant="outline"
             onClick={onRefresh}
             disabled={refreshing || !connected}
           >
             {refreshing ? "Syncing…" : "Sync"}
-          </Button>
+          </PipelineButton>
           {stack && (
-            <Button
-              size="sm"
+            <PipelineButton
+              variant="outline"
+              onClick={onRestack}
+              disabled={restacking || !connected}
+              title="Rebase every branch in the stack onto its parent. Conflicts open the Conflict screen."
+            >
+              {restacking ? "Restacking…" : "Restack"}
+            </PipelineButton>
+          )}
+          {stack && (
+            <PipelineButton
+              density="wide"
               onClick={onMergeStack}
               disabled={merging}
               title={
@@ -315,7 +345,7 @@ function StackScreen({
               }
             >
               {merging ? "Merging…" : "Merge stack"}
-            </Button>
+            </PipelineButton>
           )}
         </div>
       </div>
@@ -385,9 +415,9 @@ function ReviewScreen({
           Pick a branch from the Stack screen to review its files,
           conversation, and CI checks here.
         </p>
-        <Button size="sm" variant="outline" onClick={onPickBranch}>
+        <PipelineButton variant="outline" onClick={onPickBranch}>
           Open Stack
-        </Button>
+        </PipelineButton>
       </div>
     );
   }
