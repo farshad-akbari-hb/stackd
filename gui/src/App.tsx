@@ -18,10 +18,16 @@
  * fixtures are the new regression path.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { Layout, PanelImperativeHandle } from "react-resizable-panels";
 
 import { BranchDetail } from "@/components/BranchDetail";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
 import { HistoryView } from "@/components/HistoryView";
@@ -53,6 +59,39 @@ function App() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingTargets, setPendingTargets] = useState<MergeTarget[]>([]);
   const [restacking, setRestacking] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarRef = useRef<PanelImperativeHandle | null>(null);
+  // Persisted layout for the [sidebar | main] split.
+  // react-resizable-panels v4 represents Layout as `{ [id]: number }`
+  // (flex-grow values per panel id). Persist + restore manually since
+  // v4 doesn't have v3's `autoSaveId`.
+  const initialLayout = useRef<Layout | undefined>(
+    (() => {
+      if (typeof window === "undefined") return undefined;
+      try {
+        const raw = window.localStorage.getItem("stackd:layout:root");
+        if (!raw) return undefined;
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed)
+        ) {
+          return parsed as Layout;
+        }
+        return undefined;
+      } catch {
+        return undefined;
+      }
+    })(),
+  );
+  const onLayoutChanged = useCallback((layout: Layout) => {
+    try {
+      window.localStorage.setItem("stackd:layout:root", JSON.stringify(layout));
+    } catch {
+      // ignore — best-effort persistence
+    }
+  }, []);
   const { settings } = useSettings();
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -182,6 +221,20 @@ function App() {
     setScreen("stack");
   }, []);
 
+  // TopBar's collapse button dispatches this event; we drive the
+  // ResizablePanel's imperative API from here so the topbar stays
+  // ignorant of the layout it's controlling.
+  useEffect(() => {
+    const toggle = () => {
+      const panel = sidebarRef.current;
+      if (!panel) return;
+      if (panel.isCollapsed()) panel.expand();
+      else panel.collapse();
+    };
+    window.addEventListener("stackd:toggle-sidebar", toggle);
+    return () => window.removeEventListener("stackd:toggle-sidebar", toggle);
+  }, []);
+
   // Auto-flip selected branch to the stack's tip when the stack lands.
   useEffect(() => {
     if (!selectedBranch && stack) {
@@ -201,11 +254,30 @@ function App() {
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
-      <TopBar />
-      <div className="grid flex-1 grid-cols-[208px_1fr] overflow-hidden">
-        <SidebarShell screen={screen} onScreen={setScreen} status={status} />
-
-        <main className="overflow-hidden">
+      <TopBar sidebarCollapsed={sidebarCollapsed} />
+      <ResizablePanelGroup
+        orientation="horizontal"
+        defaultLayout={initialLayout.current}
+        onLayoutChanged={onLayoutChanged}
+        className="flex-1 overflow-hidden"
+      >
+        <ResizablePanel
+          panelRef={sidebarRef}
+          id="sidebar"
+          defaultSize={14}
+          minSize={10}
+          maxSize={30}
+          collapsible
+          collapsedSize={0}
+          // v4 has no onCollapse/onExpand events — derive from
+          // onResize. asPercentage hits 0 exactly when collapsed.
+          onResize={(s) => setSidebarCollapsed(s.asPercentage === 0)}
+        >
+          <SidebarShell screen={screen} onScreen={setScreen} status={status} />
+        </ResizablePanel>
+        <ResizableHandle />
+        <ResizablePanel id="main" defaultSize={86}>
+          <main className="h-full overflow-hidden">
           {screen === "stack" && (
             <StackScreen
               stack={stack}
@@ -246,8 +318,9 @@ function App() {
               onDismiss={dismissOnboarding}
             />
           )}
-        </main>
-      </div>
+          </main>
+        </ResizablePanel>
+      </ResizablePanelGroup>
 
       <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
       <MergeConfirmDialog

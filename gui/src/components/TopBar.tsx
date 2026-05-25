@@ -1,25 +1,51 @@
 /**
  * TopBar — Pipeline design.
  *
- * Logo + "Stackd" wordmark on the left; flex spacer; Search/⌘K button
- * on the right. The previous status badge moved to the sidebar's user
- * pill (matching the design); theme + Settings moved to the Settings
- * screen reachable from the sidebar Views nav.
+ * Layout:
+ *   [☰] [Logo] [Stackd]                              [Search ⌘K]
  *
- * The Search button dispatches a window CustomEvent that CommandPalette
- * listens for. That avoids lifting the palette's open-state up through
- * App.tsx — same pattern shadcn's open-via-keyboard already uses.
+ * The optional sidebar-toggle button on the far left collapses /
+ * expands the main sidebar via the `stackd:toggle-sidebar` window
+ * event (App.tsx wires that to the ResizablePanel's imperative API).
+ * The icon direction flips based on the current state so the user
+ * has a clear affordance.
+ *
+ * Onboarding's early-return mounts <TopBar /> without the
+ * `sidebarCollapsed` prop — the toggle then doesn't render, since
+ * there's no sidebar to control in that path.
  */
 
 import { Button } from "@/components/ui/button";
 import { PipeLogo } from "@/components/PipeLogo";
 
 const OPEN_PALETTE_EVENT = "stackd:open-palette";
+const TOGGLE_SIDEBAR_EVENT = "stackd:toggle-sidebar";
 
-export function TopBar() {
+interface TopBarProps {
+  /** Pass to surface the sidebar-collapse toggle. Undefined hides it
+   *  (used by the onboarding screen where no sidebar exists). */
+  sidebarCollapsed?: boolean;
+}
+
+export function TopBar({ sidebarCollapsed }: TopBarProps = {}) {
+  const showToggle = sidebarCollapsed !== undefined;
   return (
-    <header className="flex h-12 items-center gap-3 border-b border-border-soft bg-background px-5">
-      <div className="flex items-center gap-2.5 text-foreground">
+    <header className="flex h-12 items-center gap-2 border-b border-border-soft bg-background px-3">
+      {showToggle && (
+        <button
+          type="button"
+          onClick={() =>
+            window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT))
+          }
+          aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+          title={sidebarCollapsed ? "Show sidebar (drag handle also works)" : "Hide sidebar"}
+          className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground"
+        >
+          <SidebarIcon collapsed={sidebarCollapsed} />
+        </button>
+      )}
+
+      <div className="flex items-center gap-2.5 pl-1 text-foreground">
         {/* `text-primary` resolves to the accent (Pipeline maps primary→brand) */}
         <span className="text-primary">
           <PipeLogo color="currentColor" />
@@ -44,4 +70,39 @@ export function TopBar() {
   );
 }
 
-export { OPEN_PALETTE_EVENT };
+/** 14×14 icon. Rectangle with a vertical bar; the bar's side flips
+ *  to indicate which way the toggle will go. */
+function SidebarIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="1.5"
+        y="2.5"
+        width="11"
+        height="9"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      {/* The bar sits flush with the rectangle's left edge by default
+        * (sidebar shown). When collapsed, flip it to indicate that
+        * clicking will reveal the sidebar from the left. */}
+      <line
+        x1={collapsed ? 4 : 5}
+        y1="2.5"
+        x2={collapsed ? 4 : 5}
+        y2="11.5"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}
+
+export { OPEN_PALETTE_EVENT, TOGGLE_SIDEBAR_EVENT };

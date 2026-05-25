@@ -20,7 +20,9 @@ function ResizablePanelGroup({
   )
 }
 
-function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps) {
+function ResizablePanel(props: ResizablePrimitive.PanelProps) {
+  // v4 uses `panelRef` (not `ref`) for the imperative handle —
+  // callers pass it through props directly; we just spread.
   return <ResizablePrimitive.Panel data-slot="resizable-panel" {...props} />
 }
 
