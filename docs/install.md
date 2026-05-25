@@ -22,23 +22,31 @@ cargo build --workspace --release
 
 ## Run
 
-Two processes. Terminal A:
-
-```bash
-cargo run -p stackd-daemon --release
-```
-
-The daemon listens on
-`~/Library/Application Support/dev.stackd.stackd/daemon.sock` on
-macOS, `~/.local/share/dev.stackd.stackd/daemon.sock` on Linux.
-
-Terminal B:
+One command — the daemon auto-spawns alongside Vite via Tauri's
+`beforeDevCommand`:
 
 ```bash
 pnpm -F gui tauri dev
-# or for a release build:
+```
+
+You'll see interleaved `[daemon]` and `[vite]` lines in the same
+terminal; the daemon dies with the GUI on Ctrl+C. The daemon's
+socket lives at
+`~/Library/Application Support/dev.stackd.stackd/daemon.sock` on
+macOS, `~/.local/share/dev.stackd.stackd/daemon.sock` on Linux.
+
+If you'd rather run the daemon separately (e.g. attached to a
+debugger), change `gui/src-tauri/tauri.conf.json` →
+`beforeDevCommand` back to `pnpm dev` and start the daemon in a
+second terminal: `cargo run -p stackd-daemon`.
+
+For a release build:
+
+```bash
 pnpm -F gui tauri build
 ```
+
+This produces the unsigned bundles under `target/release/bundle/`.
 
 `tauri build` puts the .dmg / .AppImage under
 `target/release/bundle/`. Unsigned at v1.0 — see [signing.md](signing.md).
