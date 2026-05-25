@@ -14,12 +14,13 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    BranchCheckoutParams, BranchCreateParams, BranchOpResultJson, BranchSubmitParams,
-    BranchUpDownParams, EventNotification, MergeRunHappyPathParams, MergeStartStackParams,
-    Notification, PingResult, PrDiffParams, PrPostCommentParams, PrReviewThreadsParams,
-    PrSubmitReviewParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams,
-    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult,
-    RestackStartParams, RpcError, SubscribeParams, SubscribeResult,
+    BranchCheckoutParams, BranchCommitsParams, BranchCreateParams, BranchOpResultJson,
+    BranchSubmitParams, BranchUpDownParams, EventNotification, MergeRunHappyPathParams,
+    MergeStartStackParams, Notification, PingResult, PrDiffParams, PrPostCommentParams,
+    PrReviewThreadsParams, PrSubmitReviewParams, ReposAddParams, ReposRemoveParams,
+    ReposSetActiveParams, ReposSetParams, ReposSetResult, RestackContinueResult,
+    RestackResolveParams, RestackResolveResult, RestackStartParams, RpcError, SubscribeParams,
+    SubscribeResult,
 };
 use crate::app::AppState;
 use crate::branches::{self, BranchOpResult, RestackScope};
@@ -74,6 +75,7 @@ pub async fn dispatch(
         "branch.up" => handle_branch_up(params, ctx).await,
         "branch.down" => handle_branch_down(params, ctx).await,
         "branch.submit" => handle_branch_submit(params, ctx).await,
+        "branch.commits" => handle_branch_commits(params, ctx).await,
         "stack.submit" => handle_stack_submit(ctx).await,
         "restack.start" => handle_restack_start(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
@@ -616,6 +618,27 @@ async fn handle_restack_start(
         data: serde_json::json!({ "exit_code": resp.exit_code }),
     });
     serde_json::to_value(resp).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_branch_commits(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let BranchCommitsParams { branch, parent } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("branch.commits params: {e}")))?,
+        None => return Err(RpcError::invalid_params("branch.commits requires params")),
+    };
+    let repo = ctx
+        .app
+        .repos
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo"))?;
+    let commits = branches::branch_commits(&repo, &branch, &parent)
+        .await
+        .map_err(|e| RpcError::internal(format!("branch_commits: {e}")))?;
+    serde_json::to_value(commits).map_err(|e| RpcError::internal(e.to_string()))
 }
 
 async fn handle_pr_diff(

@@ -282,6 +282,16 @@ pub struct PrSubmitReviewParams {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BranchCommitsParams {
+    /// Branch ref to read (`{branch}` in `git log {parent}..{branch}`).
+    pub branch: String,
+    /// Parent ref to diff against (`{parent}`). Pick from the active
+    /// stack — usually the branch's `parent` field, falling back to
+    /// the trunk for direct children.
+    pub parent: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrDiffParams {
     /// Branch name to diff. The PR number is informational only —
     /// we diff by branch ref, which is faster + works without a

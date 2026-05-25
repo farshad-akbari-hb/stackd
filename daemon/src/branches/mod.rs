@@ -111,6 +111,58 @@ pub enum RestackScope {
     Stack,
 }
 
+/// `git log {parent}..{branch}` → a flat list of BranchCommits.
+///
+/// One subprocess; output bounded by the depth of the branch above
+/// its parent (a typical stack PR is 1-5 commits). Format uses NUL
+/// separators between fields and an ASCII RS (0x1e) between records,
+/// so messages containing tabs or newlines survive intact.
+pub async fn branch_commits(
+    repo: &Path,
+    branch: &str,
+    parent: &str,
+) -> Result<Vec<stackd_shared::BranchCommit>> {
+    let range = format!("{parent}..{branch}");
+    let output = Command::new("git")
+        .args([
+            "log",
+            "--pretty=format:%h%x00%s%x00%an%x00%aI%x1e",
+            "--no-color",
+            &range,
+        ])
+        .current_dir(repo)
+        .output()
+        .await
+        .with_context(|| format!("spawn git log {range}"))?;
+    if !output.status.success() {
+        return Err(anyhow!(
+            "git log {range} exited {}: {}",
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let mut commits = Vec::new();
+    for record in raw.split('\u{1e}') {
+        let record = record.trim_start_matches('\n');
+        if record.is_empty() {
+            continue;
+        }
+        let mut parts = record.splitn(4, '\u{0}');
+        let Some(sha) = parts.next() else { continue };
+        let Some(message) = parts.next() else { continue };
+        let Some(author) = parts.next() else { continue };
+        let Some(time) = parts.next() else { continue };
+        commits.push(stackd_shared::BranchCommit {
+            sha: sha.to_string(),
+            message: message.to_string(),
+            author: author.to_string(),
+            time: time.to_string(),
+        });
+    }
+    Ok(commits)
+}
+
 async fn run_gs(repo: &Path, args: &[&str]) -> Result<BranchOpResult> {
     let output = Command::new("git-spice")
         .args(args)

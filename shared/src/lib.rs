@@ -3,12 +3,14 @@
 //! Every public type derives ts_rs::TS so the GUI gets matching
 //! TypeScript definitions via `cargo test --features export-types`.
 
+pub mod commits;
 pub mod diff;
 pub mod pr;
 pub mod repos;
 pub mod review;
 pub mod stack;
 
+pub use commits::BranchCommit;
 pub use diff::{DiffMode, FileDiff, FileStatus};
 pub use pr::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
@@ -55,5 +57,7 @@ mod tests {
         ReviewThread::export(&cfg).expect("export ReviewThread");
         ReviewComment::export(&cfg).expect("export ReviewComment");
         ReviewEvent::export(&cfg).expect("export ReviewEvent");
+        BranchCommit::export(&cfg).expect("export BranchCommit");
+        pr::ChecksCounts::export(&cfg).expect("export ChecksCounts");
     }
 }

@@ -30,6 +30,7 @@ import type {
   Stack,
   SubscribeResult,
 } from "./types";
+import type { BranchCommit } from "./generated/BranchCommit";
 
 const EVT_STATUS = "daemon://status";
 const EVT_EVENT = "daemon://event";
@@ -58,6 +59,7 @@ export interface UseDaemonResult {
   reposRemove: (id: string) => Promise<void>;
   reposSetActive: (id: string) => Promise<void>;
   prDiff: (branch: string, against: string, mode: DiffMode) => Promise<FileDiff[]>;
+  branchCommits: (branch: string, parent: string) => Promise<BranchCommit[]>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -179,6 +181,12 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     [],
   );
 
+  const branchCommits = useCallback(
+    async (branch: string, parent: string) =>
+      invoke<BranchCommit[]>("branch_commits", { branch, parent }),
+    [],
+  );
+
   return {
     status,
     ping,
@@ -194,5 +202,6 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     reposRemove,
     reposSetActive,
     prDiff,
+    branchCommits,
   };
 }

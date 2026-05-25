@@ -215,6 +215,19 @@ async fn pr_diff(
 }
 
 #[tauri::command]
+async fn branch_commits(
+    branch: String,
+    parent: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "branch": branch,
+        "parent": parent,
+    });
+    state.call("branch.commits", Some(params)).await
+}
+
+#[tauri::command]
 async fn merge_run_happy_path(
     bottom_pr_number: u32,
     bottom_branch: String,
@@ -281,6 +294,7 @@ pub fn run() {
             merge_run_happy_path,
             merge_start_stack,
             pr_diff,
+            branch_commits,
             pr_review_threads,
             pr_post_comment,
             pr_submit_review,

@@ -3,21 +3,21 @@
  *
  * For the trunk we show a one-line note. For a feature branch:
  *   - PR title as an italic-serif headline
- *   - mono meta line (branch · #PR · N files · relative updated)
+ *   - mono meta line (branch · #PR · relative updated)
  *   - "Review changes →" button switching to the Review screen
- *   - file list (status letter + path + +/-) from `pr_diff`
+ *   - optional PR body paragraph (from PullRequest.body)
+ *   - two-column grid below: Files (from pr_diff) + Recent commits
+ *     (from branch.commits)
  *
- * Real-data caveat: our PR data doesn't carry body/description today,
- * and we have no per-branch commit log IPC. The design's two-column
- * "Files + Recent commits" layout collapses to a single Files column;
- * commits arrive when the daemon learns to surface them.
+ * Both data sources are fetched on mount; failures fall back to a
+ * one-line muted message so the rest of the panel keeps rendering.
  */
 
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useDaemon } from "@/ipc";
-import type { Branch, FileDiff, Stack } from "@/ipc";
+import type { Branch, BranchCommit, FileDiff, Stack } from "@/ipc";
 
 interface BranchDetailProps {
   stack: Stack;
@@ -55,7 +55,11 @@ export function BranchDetail({ stack, branch, onOpenReview }: BranchDetailProps)
           {body}
         </p>
       )}
-      <FileList stack={stack} branch={branch} />
+      {/* Design: 2-col grid 1fr 1fr, gap 14. */}
+      <div className="grid grid-cols-2 gap-3.5">
+        <FileList stack={stack} branch={branch} />
+        <CommitList stack={stack} branch={branch} />
+      </div>
     </div>
   );
 }
@@ -158,6 +162,66 @@ function FileList({ stack, branch }: { stack: Stack; branch: Branch }) {
               </li>
             );
           })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* ── Commits ────────────────────────────────────────────── */
+
+function CommitList({ stack, branch }: { stack: Stack; branch: Branch }) {
+  const { branchCommits } = useDaemon();
+  const [commits, setCommits] = useState<BranchCommit[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const parent = branch.parent ?? stack.trunk;
+    setCommits(null);
+    setError(null);
+    void (async () => {
+      try {
+        const cs = await branchCommits(branch.name, parent);
+        if (!cancelled) setCommits(cs);
+      } catch (e) {
+        if (!cancelled) setError(String(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [branch.name, branch.parent, stack.trunk, branchCommits]);
+
+  return (
+    <div>
+      <SectionLabel>Recent commits</SectionLabel>
+      {error && <p className="text-[13px] text-destructive">{error}</p>}
+      {!error && commits === null && (
+        <p className="font-mono text-[12px] text-muted-foreground">loading…</p>
+      )}
+      {commits && commits.length === 0 && (
+        <p className="text-[13px] text-muted-foreground">No commits ahead of parent.</p>
+      )}
+      {commits && commits.length > 0 && (
+        <ul className="flex flex-col">
+          {commits.map((c) => (
+            <li
+              key={c.sha}
+              // Design: padding 6 0, gap (baseline) 10.
+              className="flex items-baseline gap-2.5 py-1.5 text-[13px]"
+            >
+              <span className="shrink-0 font-mono text-[11px] text-primary">
+                {c.sha}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-foreground">
+                {c.message}
+              </span>
+              <span className="shrink-0 text-[11px] text-ink-faint">
+                {relativeTime(c.time)}
+              </span>
+            </li>
+          ))}
         </ul>
       )}
     </div>
