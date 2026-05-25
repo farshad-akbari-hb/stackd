@@ -235,12 +235,20 @@ function App() {
     return () => window.removeEventListener("stackd:toggle-sidebar", toggle);
   }, []);
 
-  // Auto-flip selected branch to the stack's tip when the stack lands.
+  // Keep the selected branch in sync with the active stack:
+  //   - first load → pick the first non-trunk branch
+  //   - repo switched (current selection no longer in the new stack)
+  //     → reset to the new stack's first non-trunk branch
+  // Otherwise the BranchDetail panel renders empty and no card
+  // shows the "current" halo.
   useEffect(() => {
-    if (!selectedBranch && stack) {
-      const nonTrunk = stack.branches.find((b) => b.name !== stack.trunk);
-      if (nonTrunk) setSelectedBranch(nonTrunk.name);
-    }
+    if (!stack) return;
+    const stillValid =
+      selectedBranch !== null &&
+      stack.branches.some((b) => b.name === selectedBranch);
+    if (stillValid) return;
+    const nextTip = stack.branches.find((b) => b.name !== stack.trunk);
+    setSelectedBranch(nextTip?.name ?? null);
   }, [stack, selectedBranch]);
 
   if (showOnboarding) {
@@ -373,7 +381,12 @@ function StackScreen({
   showSecondary: boolean;
 }) {
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
+    // [&>*]:shrink-0 stops the flex children (header, pipeline,
+    // branchdetail) from being squashed when their combined height
+    // exceeds the viewport. Without it the pipeline collapses to a
+    // sliver and the user sees only the branch detail, with no
+    // pipeline cards at all on tall PR detail pages.
+    <div className="flex h-full flex-col overflow-y-auto [&>*]:shrink-0">
       {/* Title row */}
       <div className="flex items-end justify-between gap-4 px-8 pt-6 pb-2">
         <div>
