@@ -1,0 +1,29 @@
+# Cargo workspace root for stackd.
+#
+# Members:
+#   - daemon         The long-running stackd background process.
+#   - shared         Types shared between daemon and the Tauri shell (also
+#                    feed TS generation for the GUI).
+#   - gui/src-tauri  The Tauri 2 desktop shell. Thin layer that proxies to
+#                    the daemon over Unix socket / named pipe.
+#
+# CLI is deliberately deferred per TECH-STACK §7 ("optional, v1.0").
+[workspace]
+resolver = "2"
+members = [
+    "daemon",
+    "shared",
+    "gui/src-tauri",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Farshad Akbari <farshad.akbari.n@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/farshadakbarin/stackd"
+
+[workspace.dependencies]
+# Shared crate consumed by daemon and the Tauri shell.
+stackd-shared = { path = "shared" }

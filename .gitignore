@@ -1,0 +1,48 @@
+# Rust / Cargo
+target/
+**/target/
+Cargo.lock.bak
+
+# Node / pnpm
+node_modules/
+**/node_modules/
+.pnpm-store/
+dist/
+**/dist/
+
+# Vite
+gui/dist/
+gui/dist-ssr/
+
+# Tauri build output (also covered by target/)
+gui/src-tauri/target/
+gui/src-tauri/gen/schemas/
+
+# Logs
+*.log
+logs/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+.idea/
+*.swp
+*.swo
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Test scratch
+tmp/
+tests/fixtures/tmp/
+
+# stackd local state (when daemon runs from repo)
+.stackd/

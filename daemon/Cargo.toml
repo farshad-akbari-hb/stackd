@@ -1,0 +1,16 @@
+[package]
+name = "stackd-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The stackd background daemon — owns repo state, GitHub sync, merge driver."
+
+[[bin]]
+name = "stackd-daemon"
+path = "src/main.rs"
+
+[dependencies]
+stackd-shared = { workspace = true }
