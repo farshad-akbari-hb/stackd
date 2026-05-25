@@ -228,3 +228,34 @@
   min-height: 18rem;
   max-height: 32rem;
 }
+
+/* ─── Inline-review gutter glyphs ───────────────────────────────
+ * Painted via Monaco deltaDecorations.glyphMarginClassName. Each
+ * decoration row gets one of these classes; the ::before pseudo
+ * draws the actual mark since Monaco's decoration just gives us a
+ * class on a positioned div.
+ *
+ * .stackd-glyph-add  — on hover over a line with no existing draft.
+ * .stackd-glyph-draft — on a line that already has a pending draft.
+ *
+ * Sizes match the editor's lineHeight (default ~18px at fontSize 13).
+ * Color tokens come from the Pipeline palette in :root above. */
+.stackd-glyph-add,
+.stackd-glyph-draft {
+  cursor: pointer;
+  width: 100%;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+.stackd-glyph-add::before {
+  content: "+";
+  color: var(--primary);
+  font-weight: 600;
+}
+.stackd-glyph-draft::before {
+  content: "●";
+  color: var(--warning);
+  font-size: 10px;
+}

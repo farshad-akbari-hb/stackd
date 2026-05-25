@@ -23,7 +23,9 @@ import { Button } from "@/components/ui/button";
 import { ConversationTab } from "@/components/ConversationTab";
 import { DiffViewer } from "@/components/DiffViewer";
 import { FileTree } from "@/components/FileTree";
+import { PendingReviewBar } from "@/components/PendingReviewBar";
 import { ReviewActionsButton } from "@/components/ReviewActionsButton";
+import { usePendingReview } from "@/hooks/usePendingReview";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -57,6 +59,11 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reviewFilesRef = useRef<PanelImperativeHandle | null>(null);
+
+  // Pending-review buffer scoped to this PR — drafts persist across
+  // mounts via localStorage. Falls back to PR number 0 when this
+  // branch has no PR (no real GitHub round-trip is possible then).
+  const pendingReview = usePendingReview(branch.pr?.number ?? 0);
 
   // Persisted [files | diff] split. Separate key from the root
   // layout so the two splits' sizes don't trample each other.
@@ -249,7 +256,13 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
               <ResizablePanel id="review-diff" defaultSize="80%">
                 <div className="h-full overflow-hidden">
                   {files[selected] ? (
-                    <DiffViewer file={files[selected]} height="100%" />
+                    <DiffViewer
+                      file={files[selected]}
+                      height="100%"
+                      drafts={pendingReview.drafts}
+                      onAddDraft={pendingReview.add}
+                      onRemoveDraft={pendingReview.remove}
+                    />
                   ) : (
                     <Empty />
                   )}
@@ -278,6 +291,19 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
           </div>
         )}
       </div>
+
+      {/* Pending-review bar — appears only when drafts exist. Lives
+       *  inside the article so it doesn't span the full window. */}
+      {branch.pr && pendingReview.drafts.length > 0 && (
+        <PendingReviewBar
+          owner={branch.pr.owner}
+          repo={branch.pr.repo}
+          prNumber={branch.pr.number}
+          drafts={pendingReview.drafts}
+          onSubmitted={pendingReview.clear}
+          onDiscardAll={pendingReview.clear}
+        />
+      )}
     </article>
   );
 }
