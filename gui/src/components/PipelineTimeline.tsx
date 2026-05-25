@@ -71,23 +71,28 @@ export function PipelineTimeline({
   const stops = linearOrder(stack);
 
   return (
-    <div className="relative py-5">
-      {/* horizontal connector line — design spec: 2px */}
-      <div
-        className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-border"
-        aria-hidden="true"
-      />
-      <div
-        className="relative grid gap-0 px-6"
-        style={{
-          gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))`,
-        }}
-      >
+    // overflow-x-auto kicks in once the cumulative min-widths overflow
+    // the viewport. Until then `flex-1` lets cards stretch to fill the
+    // available space — small stacks look airy, deep stacks scroll
+    // sideways without squishing the per-card content.
+    <div className="overflow-x-auto py-5">
+      {/* The inner row owns both the connector line and the card grid
+        * so the line scrolls with the cards (otherwise it'd snap to
+        * the viewport edges and disconnect from off-screen cards). */}
+      <div className="relative flex min-w-min items-stretch px-6">
+        {/* horizontal connector line — design spec: 2px */}
+        <div
+          className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-border"
+          aria-hidden="true"
+        />
         {stops.map((b) => {
           const isTrunk = b.name === stack.trunk;
           const isCurrent = b.name === selectedBranch;
           return (
-            <div key={b.name} className="flex justify-center">
+            <div
+              key={b.name}
+              className="flex min-w-[200px] flex-1 justify-center"
+            >
               <BranchCard
                 branch={b}
                 isTrunk={isTrunk}
