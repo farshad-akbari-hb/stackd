@@ -8,15 +8,18 @@
 //! Re-exports keep the call site at `merge::*`.
 
 pub mod adapter;
+pub mod driver;
+pub mod fsm;
+pub mod lock;
 pub mod orchestrator;
 
 #[cfg(test)]
 mod invariants;
 
 pub use adapter::{CallRecorder, MockGh, MockGs, RealGh, RealGs};
+pub use driver::{merge_stack, recover_in_flight, CancelToken, StackMergeRequest, StackMergeResult};
 pub use orchestrator::{run_happy_path, MergeRequest};
 
-// Re-exports kept for forward use (M3 wires them in directly).
 #[allow(unused_imports)]
 pub use adapter::{GhAdapter, GsAdapter, MockCall};
 #[allow(unused_imports)]

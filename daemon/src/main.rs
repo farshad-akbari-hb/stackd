@@ -18,6 +18,7 @@ mod app;
 mod diff;
 mod github;
 mod ipc;
+mod journal;
 mod merge;
 mod paths;
 mod repos;

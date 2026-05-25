@@ -10,7 +10,13 @@
 
 use std::path::PathBuf;
 
-use super::{run_happy_path, CallRecorder, MergeRequest, MockCall, MockGh, MockGs};
+use super::{
+    driver::{merge_stack, CancelToken, StackMergeRequest},
+    lock::MockLabelAdapter,
+    run_happy_path, CallRecorder, MergeRequest, MockCall, MockGh, MockGs,
+};
+use crate::ipc::EventBus;
+use crate::journal::Journal;
 
 /// INV-1: the merge driver code MUST NOT pass `--delete-branch` to
 /// `gh pr merge`. We rely on a separate, ordered `git push --delete`
@@ -112,6 +118,159 @@ async fn inv2_retarget_precedes_delete() {
                 i < delete_pos,
                 "INV-2 violated: retarget at {i} but delete at {delete_pos}"
             );
+        }
+    }
+}
+
+/// INV-3 (kill-restart recovery): a daemon that goes down with a
+/// merge_op in flight, on restart, marks the op `failed` and records
+/// a recovery audit entry. Plan §10 W10 calls this an integration
+/// test; we exercise it via the journal-only path (the real M5 W16
+/// kill-restart-with-signals lands when the daemon is wired to drive
+/// merge_stack from IPC and we can SIGKILL a real process).
+#[tokio::test]
+async fn inv3_recovery_marks_open_ops_failed_at_restart() {
+    use crate::journal::MergeOpRecord;
+    let journal = Journal::in_memory().unwrap();
+    let id = Journal::new_op_id();
+    journal
+        .record_op_start(&MergeOpRecord {
+            id: id.clone(),
+            repo_path: "/tmp/r".into(),
+            trunk: "main".into(),
+            strategy: "squash".into(),
+            started_at: "2026-01-01T00:00:00Z".into(),
+            finished_at: None,
+            state: "running".into(),
+            last_error: None,
+            requested_cancel: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(journal.open_ops().await.unwrap().len(), 1);
+
+    let events = EventBus::default();
+    let n = super::recover_in_flight(&journal, &events).await.unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(journal.open_ops().await.unwrap().len(), 0);
+}
+
+/// INV-4 (single-active-lock): two simulated concurrent merges
+/// against the same PR — the second observes the first's lock
+/// label and refuses. Real-process two-daemon test from the plan
+/// is M5 W16; this proves the lock module itself works.
+#[tokio::test]
+async fn inv4_lock_refuses_when_held() {
+    let labels = MockLabelAdapter::new();
+    super::lock::acquire(&labels, "owner/repo", 10, "alice")
+        .await
+        .unwrap();
+    let res = super::lock::acquire(&labels, "owner/repo", 10, "bob").await;
+    assert!(res.is_err());
+}
+
+/// INV-6 (CI gate): the M3 driver doesn't enforce a WAIT_READY step
+/// today — those CI / review checks are FSM additions in M3 W8/W9.
+/// We assert the future-proofing instead: if `pr_merge` returns an
+/// error from the adapter, the driver records `failed` and bails.
+#[tokio::test]
+async fn inv6_failure_in_pr_merge_bails_and_records() {
+    use crate::merge::adapter::{CallRecorder, MockGh, MockGs};
+    use async_trait::async_trait;
+
+    // A specialised mock that always errors on pr_merge.
+    struct FailingGh;
+    #[async_trait]
+    impl crate::merge::GhAdapter for FailingGh {
+        async fn pr_merge(
+            &self,
+            _: &std::path::Path,
+            _: u32,
+            _: &str,
+        ) -> anyhow::Result<()> {
+            Err(anyhow::anyhow!("CI red"))
+        }
+        async fn list_dependents(
+            &self,
+            _: &std::path::Path,
+            _: &str,
+        ) -> anyhow::Result<Vec<u32>> {
+            Ok(vec![])
+        }
+        async fn retarget_pr(
+            &self,
+            _: &std::path::Path,
+            _: u32,
+            _: &str,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn delete_remote_branch(
+            &self,
+            _: &std::path::Path,
+            _: &str,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    let _ = CallRecorder::new();
+    let gs = MockGs::new(CallRecorder::new());
+    let journal = Journal::in_memory().unwrap();
+    let events = EventBus::default();
+    let labels = MockLabelAdapter::new();
+    let cancel = CancelToken::new();
+    let req = StackMergeRequest {
+        repo_path: "/tmp/r".into(),
+        trunk: "main".into(),
+        strategy: "squash".into(),
+        username: "tester".into(),
+        branches: vec![("feature/a".into(), 1)],
+    };
+    let res = merge_stack(&req, &journal, &events, &FailingGh, &gs, &labels, &cancel).await;
+    assert!(res.is_err());
+    // Op is finalised as failed (no longer open).
+    assert!(journal.open_ops().await.unwrap().is_empty());
+    // suppress unused warning
+    let _ = MockGh::new(CallRecorder::new(), vec![]);
+}
+
+/// INV-7 (gs stack restack precedes gs stack submit): in the
+/// full-stack happy path the recorded call sequence has
+/// GsStackRestack at a strictly earlier index than GsStackSubmit
+/// for every branch step.
+#[tokio::test]
+async fn inv7_restack_precedes_submit() {
+    let rec = CallRecorder::new();
+    let gh = MockGh::new(rec.clone(), vec![]);
+    let gs = MockGs::new(rec.clone());
+    let labels = MockLabelAdapter::new();
+    let journal = Journal::in_memory().unwrap();
+    let events = EventBus::default();
+    let cancel = CancelToken::new();
+    let req = StackMergeRequest {
+        repo_path: "/tmp/r".into(),
+        trunk: "main".into(),
+        strategy: "squash".into(),
+        username: "tester".into(),
+        branches: vec![
+            ("feature/a".into(), 1),
+            ("feature/b".into(), 2),
+        ],
+    };
+    merge_stack(&req, &journal, &events, &gh, &gs, &labels, &cancel)
+        .await
+        .unwrap();
+    let calls = rec.snapshot();
+    let mut last_restack: Option<usize> = None;
+    for (i, c) in calls.iter().enumerate() {
+        match c {
+            MockCall::GsStackRestack => last_restack = Some(i),
+            MockCall::GsStackSubmit => {
+                let r = last_restack.expect("submit before any restack");
+                assert!(r < i, "restack at {r} must precede submit at {i}");
+            }
+            _ => {}
         }
     }
 }

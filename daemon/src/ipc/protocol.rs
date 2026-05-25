@@ -174,6 +174,41 @@ pub struct ReposSetActiveParams {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeStartStackParams {
+    /// Bottom-up sequence of branches to merge. Each entry pairs the
+    /// branch name with its PR number.
+    pub branches: Vec<MergeStackBranch>,
+    /// Trunk branch name (usually "main").
+    #[serde(default = "default_trunk")]
+    pub trunk: String,
+    /// One of "squash" | "merge" | "rebase".
+    #[serde(default = "default_strategy")]
+    pub strategy: String,
+    /// Identity to record in the lock label. Defaults to the
+    /// daemon-side `$USER` when omitted.
+    #[serde(default)]
+    pub username: Option<String>,
+    /// Drive with mocks (no real gh/gs calls). Default true for v0.5
+    /// safety; flip to false once you've verified the flow on a
+    /// real repo.
+    #[serde(default = "default_use_mock")]
+    pub use_mock: bool,
+    /// Mock-mode-only: dependents the mock GH client returns.
+    #[serde(default)]
+    pub mock_dependents: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeStackBranch {
+    pub branch: String,
+    pub pr_number: u32,
+}
+
+fn default_use_mock() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrDiffParams {
     /// Branch name to diff. The PR number is informational only —
     /// we diff by branch ref, which is faster + works without a

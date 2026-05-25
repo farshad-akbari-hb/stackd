@@ -20,19 +20,46 @@ use anyhow::Result;
 
 use crate::github::{auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient};
 use crate::ipc::EventBus;
+use crate::journal::Journal;
+use crate::merge::{self, lock::MockLabelAdapter};
 use crate::repos::Registry;
 
 pub struct AppState {
     pub events: EventBus,
     pub repos: Registry,
+    pub journal: Journal,
+    /// Label adapter used by the merge driver's lock subsystem. M3
+    /// ships with MockLabelAdapter as the default (D20); the real
+    /// GhAdapter-backed implementation arrives once we have a
+    /// non-test deployment to verify against.
+    pub label_adapter: Arc<dyn crate::merge::lock::LabelAdapter>,
 }
 
 impl AppState {
     pub async fn new(events: EventBus) -> Arc<Self> {
         let gh = build_gh_client().await;
+        let journal_path = crate::paths::data_dir()
+            .expect("data_dir")
+            .join("journal.sqlite");
+        let journal = match Journal::open(&journal_path) {
+            Ok(j) => {
+                tracing::info!(path = %journal_path.display(), "opened journal");
+                j
+            }
+            Err(err) => {
+                tracing::error!(?err, "journal open failed; falling back to in-memory");
+                Journal::in_memory().expect("in-memory journal must open")
+            }
+        };
+        // Recover any in-flight merge ops from a previous run.
+        if let Err(err) = merge::recover_in_flight(&journal, &events).await {
+            tracing::warn!(?err, "in-flight recovery failed");
+        }
         Arc::new(Self {
             repos: Registry::new(events.clone(), gh),
             events,
+            journal,
+            label_adapter: Arc::new(MockLabelAdapter::new()),
         })
     }
 

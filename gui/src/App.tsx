@@ -18,8 +18,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { invoke } from "@tauri-apps/api/core";
+
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
+import { MergeProgress } from "@/components/MergeProgress";
 import { PrDetail } from "@/components/PrDetail";
 import { RepoPicker } from "@/components/RepoPicker";
 import { RepoSidebar } from "@/components/RepoSidebar";
@@ -32,7 +35,7 @@ import {
   type Stack,
 } from "@/ipc";
 
-const APP_VERSION = "v0.2.0 · M2";
+const APP_VERSION = "v0.5.0 · M3";
 
 interface PingState {
   result: PingResult;
@@ -44,6 +47,8 @@ function App() {
   const [stackError, setStackError] = useState<string | null>(null);
   const [spikeOpen, setSpikeOpen] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [merging, setMerging] = useState(false);
 
   const onEvent = useCallback((event: DaemonEvent) => {
     if (
@@ -82,6 +87,41 @@ function App() {
     [reposAdd, refreshStack],
   );
 
+  const onMergeStack = useCallback(async () => {
+    if (!stack) return;
+    // Bottom-up order: trunk's child first, then its child, ...
+    const ordered: { branch: string; pr_number: number }[] = [];
+    const visit = (name: string) => {
+      const b = stack.branches.find((x) => x.name === name);
+      if (!b || !b.pr) return;
+      ordered.push({ branch: b.name, pr_number: b.pr.number });
+      for (const child of b.children) visit(child);
+    };
+    const trunk = stack.branches.find((b) => b.name === stack.trunk);
+    if (trunk) {
+      for (const c of trunk.children) visit(c);
+    }
+    if (ordered.length === 0) {
+      alert("No PRs in this stack to merge.");
+      return;
+    }
+    setMerging(true);
+    setMergeOpen(true);
+    try {
+      await invoke("merge_start_stack", {
+        branches: ordered,
+        trunk: stack.trunk,
+        strategy: "squash",
+        useMock: true,
+        mockDependents: [],
+      });
+    } catch (e) {
+      console.error("merge failed", e);
+    } finally {
+      setMerging(false);
+    }
+  }, [stack]);
+
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <TopBar status={status} version={APP_VERSION} />
@@ -101,17 +141,23 @@ function App() {
             {stackError ? (
               <p className="text-sm text-destructive">{stackError}</p>
             ) : stack ? (
-              <StackTree
-                stack={stack}
-                selectedBranch={selectedBranch}
-                onSelectBranch={setSelectedBranch}
-              />
+              <div className="flex flex-col gap-3">
+                <StackTree
+                  stack={stack}
+                  selectedBranch={selectedBranch}
+                  onSelectBranch={setSelectedBranch}
+                />
+                <Button onClick={onMergeStack} disabled={merging} size="sm">
+                  {merging ? "Merging…" : "Merge stack (mock mode)"}
+                </Button>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 No active repo yet. Add one in the sidebar.
               </p>
             )}
           </Card>
+          <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
 
           {stack && selectedBranch && (
             <div className="min-h-[60vh]">

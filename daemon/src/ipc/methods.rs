@@ -14,10 +14,10 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, MergeRunHappyPathParams, Notification, PingResult, PrDiffParams,
-    ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
-    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
-    SubscribeResult,
+    EventNotification, MergeRunHappyPathParams, MergeStartStackParams, Notification, PingResult,
+    PrDiffParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams,
+    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError,
+    SubscribeParams, SubscribeResult,
 };
 use crate::app::AppState;
 use crate::diff;
@@ -61,6 +61,7 @@ pub async fn dispatch(
         "restack.resolve" => handle_restack_resolve(params, ctx).await,
         "restack.continue" => handle_restack_continue(ctx).await,
         "merge.run_happy_path" => handle_merge_run_happy_path(params, ctx).await,
+        "merge.start_stack" => handle_merge_start_stack(params, ctx).await,
         "pr.diff" => handle_pr_diff(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
@@ -338,6 +339,80 @@ async fn handle_merge_run_happy_path(
             "use_mock": p.use_mock,
         }),
     });
+
+    Ok(result)
+}
+
+async fn handle_merge_start_stack(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: MergeStartStackParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("merge.start_stack params: {e}")))?,
+        None => return Err(RpcError::invalid_params("merge.start_stack requires params")),
+    };
+    let repo = ctx
+        .app
+        .repos
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo"))?;
+
+    let username = p
+        .username
+        .unwrap_or_else(|| std::env::var("USER").unwrap_or_else(|_| "stackd-user".into()));
+
+    let request = merge::StackMergeRequest {
+        repo_path: repo.to_string_lossy().into_owned(),
+        trunk: p.trunk,
+        strategy: p.strategy,
+        username,
+        branches: p
+            .branches
+            .into_iter()
+            .map(|b| (b.branch, b.pr_number))
+            .collect(),
+    };
+
+    let cancel = merge::CancelToken::new();
+
+    let result = if p.use_mock {
+        let rec = merge::CallRecorder::new();
+        let gh = merge::MockGh::new(rec.clone(), p.mock_dependents.clone());
+        let gs = merge::MockGs::new(rec.clone());
+        let r = merge::merge_stack(
+            &request,
+            &ctx.app.journal,
+            &ctx.app.events,
+            &gh,
+            &gs,
+            &*ctx.app.label_adapter,
+            &cancel,
+        )
+        .await
+        .map_err(|e| RpcError::internal(format!("merge_stack: {e}")))?;
+        serde_json::json!({
+            "mode": "mock",
+            "result": r,
+            "calls": rec.snapshot(),
+        })
+    } else {
+        let gh = merge::RealGh;
+        let gs = merge::RealGs;
+        let r = merge::merge_stack(
+            &request,
+            &ctx.app.journal,
+            &ctx.app.events,
+            &gh,
+            &gs,
+            &*ctx.app.label_adapter,
+            &cancel,
+        )
+        .await
+        .map_err(|e| RpcError::internal(format!("merge_stack: {e}")))?;
+        serde_json::json!({ "mode": "real", "result": r })
+    };
 
     Ok(result)
 }

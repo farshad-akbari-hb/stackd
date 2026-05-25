@@ -97,6 +97,25 @@ async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, Strin
 }
 
 #[tauri::command]
+async fn merge_start_stack(
+    branches: Vec<serde_json::Value>,
+    trunk: String,
+    strategy: String,
+    use_mock: bool,
+    mock_dependents: Vec<u32>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "branches": branches,
+        "trunk": trunk,
+        "strategy": strategy,
+        "use_mock": use_mock,
+        "mock_dependents": mock_dependents,
+    });
+    state.call("merge.start_stack", Some(params)).await
+}
+
+#[tauri::command]
 async fn pr_diff(
     branch: String,
     against: String,
@@ -176,6 +195,7 @@ pub fn run() {
             restack_resolve,
             restack_continue,
             merge_run_happy_path,
+            merge_start_stack,
             pr_diff
         ])
         .run(tauri::generate_context!())

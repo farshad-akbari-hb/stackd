@@ -45,3 +45,10 @@ async-trait = "0.1"
 
 # GitHub API client (REST + GraphQL). M1 W2 onwards.
 octocrab = "0.51"
+
+# SQLite for the merge-driver journal + audit log (M3 W7). rusqlite
+# instead of sqlx — D19: sqlx's compile-time query verification
+# requires DATABASE_URL at build time, which conflicts with our
+# bundle-the-schema-into-the-binary pattern.
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "serde"] }
