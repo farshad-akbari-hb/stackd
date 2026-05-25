@@ -145,6 +145,9 @@ async fn inv3_recovery_marks_open_ops_failed_at_restart() {
             state: "running".into(),
             last_error: None,
             requested_cancel: false,
+            branches_json: None,
+            username: None,
+            last_paused_seq: None,
         })
         .await
         .unwrap();
@@ -228,8 +231,15 @@ async fn inv6_failure_in_pr_merge_bails_and_records() {
         username: "tester".into(),
         branches: vec![("feature/a".into(), 1)],
     };
-    let res = merge_stack(&req, &journal, &events, &FailingGh, &gs, &labels, &cancel).await;
-    assert!(res.is_err());
+    let res = merge_stack(&req, &journal, &events, &FailingGh, &gs, &labels, &cancel)
+        .await
+        .expect("contract: mid-stream failures surface as Outcome::Failed, not Err");
+    match res {
+        crate::merge::StackMergeOutcome::Failed { error, .. } => {
+            assert!(error.contains("CI red"), "expected adapter error to surface, got {error}");
+        }
+        other => panic!("expected Failed outcome, got {other:?}"),
+    }
     // Op is finalised as failed (no longer open).
     assert!(journal.open_ops().await.unwrap().is_empty());
     // suppress unused warning

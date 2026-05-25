@@ -17,7 +17,8 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::schema::{
-    CREATE_INDEXES_SQL, CREATE_TABLES_SQL, MIGRATE_V1_TO_V2_SQL, SCHEMA_VERSION,
+    CREATE_INDEXES_SQL, CREATE_TABLES_SQL, MIGRATE_V1_TO_V2_SQL, MIGRATE_V2_TO_V3_SQL,
+    SCHEMA_VERSION,
 };
 use crate::repos::persistence::id_for_path;
 
@@ -41,6 +42,20 @@ pub struct MergeOpRecord {
     pub state: String,
     pub last_error: Option<String>,
     pub requested_cancel: bool,
+    /// v3: original branch list serialised as JSON
+    /// (`[{"branch":..,"pr_number":..}, ...]`) so we can resume after a
+    /// restart without re-asking the GUI. None for pre-v3 rows.
+    #[serde(default)]
+    pub branches_json: Option<String>,
+    /// v3: lock-label identity from the original request. None for
+    /// pre-v3 rows.
+    #[serde(default)]
+    pub username: Option<String>,
+    /// v3: the `seq` of the paused branch. Set when state transitions
+    /// to `paused`; cleared (back to None) on resume completion. Only
+    /// meaningful while state = 'paused'.
+    #[serde(default)]
+    pub last_paused_seq: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -162,6 +177,14 @@ impl Journal {
                 rewrite_at_timestamps(&tx, "audit_log", &["timestamp"])?;
             }
 
+            if on_disk < 3 {
+                // v3: pause/resume support. Three new columns on
+                // merge_ops, all nullable so historical rows stay
+                // valid without a backfill.
+                tx.execute_batch(MIGRATE_V2_TO_V3_SQL)
+                    .context("alter merge_ops for v3")?;
+            }
+
             tx.execute(
                 "UPDATE schema_version SET version = ?",
                 params![SCHEMA_VERSION],
@@ -184,8 +207,9 @@ impl Journal {
         let conn = self.conn.lock().await;
         conn.execute(
             "INSERT INTO merge_ops
-                (id, repo_path, repo_id, trunk, strategy, started_at, state, requested_cancel)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+                (id, repo_path, repo_id, trunk, strategy, started_at, state,
+                 requested_cancel, branches_json, username, last_paused_seq)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
             params![
                 op.id,
                 op.repo_path,
@@ -194,9 +218,78 @@ impl Journal {
                 op.strategy,
                 op.started_at,
                 op.state,
+                op.branches_json,
+                op.username,
+                op.last_paused_seq,
             ],
         )?;
         Ok(())
+    }
+
+    /// Stamp an op as paused on a specific branch seq. Idempotent —
+    /// re-pausing on the same seq is a no-op state-wise.
+    pub async fn mark_op_paused(&self, id: &str, paused_seq: i32) -> Result<()> {
+        let conn = self.conn.lock().await;
+        conn.execute(
+            "UPDATE merge_ops
+             SET state = 'paused', last_paused_seq = ?
+             WHERE id = ?",
+            params![paused_seq, id],
+        )?;
+        Ok(())
+    }
+
+    /// Move a paused op back into the `running` state and clear the
+    /// pause marker. Called at the top of `resume_paused`.
+    pub async fn mark_op_resumed(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock().await;
+        conn.execute(
+            "UPDATE merge_ops
+             SET state = 'running', last_paused_seq = NULL
+             WHERE id = ?",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    /// Look up the (at most one) paused merge op for a repo. We
+    /// permit only one paused op per repo at a time (see
+    /// `merge::merge_stack` start-gate) so this returns the most-
+    /// recent match if any.
+    pub async fn find_paused_op_for_repo(&self, repo_id: &str) -> Result<Option<MergeOpRecord>> {
+        let conn = self.conn.lock().await;
+        let mut stmt = conn.prepare(
+            "SELECT id, repo_path, COALESCE(repo_id, ''), trunk, strategy, started_at,
+                    finished_at, state, last_error, requested_cancel,
+                    branches_json, username, last_paused_seq
+             FROM merge_ops
+             WHERE repo_id = ? AND state = 'paused'
+             ORDER BY started_at DESC
+             LIMIT 1",
+        )?;
+        let mut rows = stmt.query(params![repo_id])?;
+        if let Some(row) = rows.next()? {
+            return Ok(Some(row_to_op(row)?));
+        }
+        Ok(None)
+    }
+
+    /// Fetch one op by id. Used by the resume entrypoint to load the
+    /// full request context (branch list, trunk, strategy, username).
+    pub async fn op_by_id(&self, id: &str) -> Result<Option<MergeOpRecord>> {
+        let conn = self.conn.lock().await;
+        let mut stmt = conn.prepare(
+            "SELECT id, repo_path, COALESCE(repo_id, ''), trunk, strategy, started_at,
+                    finished_at, state, last_error, requested_cancel,
+                    branches_json, username, last_paused_seq
+             FROM merge_ops
+             WHERE id = ?",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        if let Some(row) = rows.next()? {
+            return Ok(Some(row_to_op(row)?));
+        }
+        Ok(None)
     }
 
     /// Update the lifecycle state of an in-flight op. Used by M3 W10
@@ -274,28 +367,13 @@ impl Journal {
         let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, repo_path, COALESCE(repo_id, ''), trunk, strategy, started_at,
-                    finished_at, state, last_error, requested_cancel
+                    finished_at, state, last_error, requested_cancel,
+                    branches_json, username, last_paused_seq
              FROM merge_ops
-             WHERE state NOT IN ('done', 'failed', 'cancelled')
+             WHERE state NOT IN ('done', 'failed', 'cancelled', 'aborted')
              ORDER BY started_at",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(MergeOpRecord {
-                id: row.get(0)?,
-                repo_path: row.get(1)?,
-                repo_id: row.get(2)?,
-                trunk: row.get(3)?,
-                strategy: row.get(4)?,
-                started_at: row.get(5)?,
-                finished_at: row.get(6)?,
-                state: row.get(7)?,
-                last_error: row.get(8)?,
-                requested_cancel: {
-                    let v: i32 = row.get(9)?;
-                    v != 0
-                },
-            })
-        })?;
+        let rows = stmt.query_map([], row_to_op)?;
         let mut out = Vec::new();
         for r in rows {
             out.push(r?);
@@ -350,7 +428,7 @@ impl Journal {
                     started_at, finished_at, state, last_error
              FROM merge_ops
              WHERE repo_id = ?
-               AND state IN ('done', 'failed', 'cancelled')
+               AND state IN ('done', 'failed', 'cancelled', 'aborted')
              ORDER BY COALESCE(finished_at, started_at) DESC
              LIMIT ? OFFSET ?",
         )?;
@@ -416,7 +494,7 @@ impl Journal {
 
         let mut stmt = tx.prepare(
             "SELECT id FROM merge_ops
-             WHERE state IN ('done', 'failed', 'cancelled')
+             WHERE state IN ('done', 'failed', 'cancelled', 'aborted')
                AND finished_at IS NOT NULL
                AND finished_at < ?",
         )?;
@@ -434,6 +512,32 @@ impl Journal {
         tx.commit().context("commit prune")?;
         Ok(ids.len() as u32)
     }
+}
+
+/// Shared row→record mapper for any query that selects the full
+/// `merge_ops` column set in the canonical order. Used by `open_ops`,
+/// `op_by_id`, and `find_paused_op_for_repo`. Keeping the column order
+/// identical across those queries means a single mapper suffices and
+/// drift between callers becomes a compile error.
+fn row_to_op(row: &rusqlite::Row<'_>) -> rusqlite::Result<MergeOpRecord> {
+    Ok(MergeOpRecord {
+        id: row.get(0)?,
+        repo_path: row.get(1)?,
+        repo_id: row.get(2)?,
+        trunk: row.get(3)?,
+        strategy: row.get(4)?,
+        started_at: row.get(5)?,
+        finished_at: row.get(6)?,
+        state: row.get(7)?,
+        last_error: row.get(8)?,
+        requested_cancel: {
+            let v: i32 = row.get(9)?;
+            v != 0
+        },
+        branches_json: row.get(10)?,
+        username: row.get(11)?,
+        last_paused_seq: row.get(12)?,
+    })
 }
 
 /// Translate `@<unix_seconds>` to RFC 3339 in-place for the named
@@ -489,6 +593,9 @@ mod tests {
             state: "running".into(),
             last_error: None,
             requested_cancel: false,
+            branches_json: None,
+            username: None,
+            last_paused_seq: None,
         }
     }
 
@@ -679,6 +786,70 @@ mod tests {
     fn convert_at_to_rfc3339_rejects_garbage() {
         assert!(convert_at_to_rfc3339("hello").is_none());
         assert!(convert_at_to_rfc3339("@nope").is_none());
+    }
+
+    #[tokio::test]
+    async fn pause_mark_and_lookup_round_trip() {
+        let j = Journal::in_memory().unwrap();
+        let id = Journal::new_op_id();
+        let mut op = sample_op(&id, "/repo/x", "repo-x");
+        op.branches_json = Some(r#"[{"branch":"feat/a","pr_number":10}]"#.to_string());
+        op.username = Some("tester".into());
+        j.record_op_start(&op).await.unwrap();
+
+        // Initially nothing paused for the repo.
+        assert!(j.find_paused_op_for_repo("repo-x").await.unwrap().is_none());
+
+        j.mark_op_paused(&id, 1).await.unwrap();
+        let found = j
+            .find_paused_op_for_repo("repo-x")
+            .await
+            .unwrap()
+            .expect("paused row");
+        assert_eq!(found.id, id);
+        assert_eq!(found.state, "paused");
+        assert_eq!(found.last_paused_seq, Some(1));
+        assert_eq!(found.username.as_deref(), Some("tester"));
+        assert!(found.branches_json.as_deref().unwrap().contains("feat/a"));
+
+        // Resume clears the marker and flips state back to running.
+        j.mark_op_resumed(&id).await.unwrap();
+        let after = j.op_by_id(&id).await.unwrap().unwrap();
+        assert_eq!(after.state, "running");
+        assert_eq!(after.last_paused_seq, None);
+        assert!(j.find_paused_op_for_repo("repo-x").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn open_ops_includes_paused_rows() {
+        let j = Journal::in_memory().unwrap();
+        let id = Journal::new_op_id();
+        j.record_op_start(&sample_op(&id, "/repo/x", "repo-x"))
+            .await
+            .unwrap();
+        j.mark_op_paused(&id, 2).await.unwrap();
+        let open = j.open_ops().await.unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].state, "paused");
+        assert_eq!(open[0].last_paused_seq, Some(2));
+    }
+
+    #[tokio::test]
+    async fn aborted_state_excluded_from_open_and_included_in_history() {
+        let j = Journal::in_memory().unwrap();
+        let id = Journal::new_op_id();
+        j.record_op_start(&sample_op(&id, "/repo/x", "repo-x"))
+            .await
+            .unwrap();
+        j.finish_op(&id, "aborted", Some("user abort"), "2026-05-25T03:31:00Z")
+            .await
+            .unwrap();
+        // open_ops must drop aborted rows (it's terminal).
+        assert!(j.open_ops().await.unwrap().is_empty());
+        // History surfaces them so the user can see what they aborted.
+        let hist = j.list_merge_history("repo-x", 50, 0).await.unwrap();
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].state, "aborted");
     }
 
     #[tokio::test]

@@ -59,6 +59,12 @@ pub trait GsAdapter: Send + Sync {
     async fn stack_restack(&self, repo: &Path) -> Result<()>;
     /// `gs stack submit`.
     async fn stack_submit(&self, repo: &Path) -> Result<()>;
+    /// True when `.git/rebase-merge/` (or `rebase-apply/`) is
+    /// populated — meaning a previous `stack_restack` paused on a
+    /// conflict and is waiting for the human. Used by the driver to
+    /// distinguish "real failure" from "paused for conflict
+    /// resolution" without parsing stderr.
+    async fn is_paused(&self, repo: &Path) -> Result<bool>;
 }
 
 // ----- Real implementations -----------------------------------------------
@@ -157,6 +163,13 @@ impl GsAdapter for RealGs {
     async fn stack_submit(&self, repo: &Path) -> Result<()> {
         run_quietly("git-spice", &["stack", "submit"], repo, "gs stack submit").await
     }
+
+    async fn is_paused(&self, repo: &Path) -> Result<bool> {
+        // Delegate to the same filesystem check the standalone
+        // restack module uses; one source of truth for "are we
+        // mid-rebase".
+        Ok(crate::restack::git::in_rebase(repo).await)
+    }
 }
 
 async fn run_quietly(bin: &str, args: &[&str], cwd: &Path, label: &str) -> Result<()> {
@@ -230,11 +243,42 @@ impl GhAdapter for MockGh {
 
 pub struct MockGs {
     rec: CallRecorder,
+    /// Number of `stack_restack` calls that should fail with a
+    /// simulated conflict before subsequent calls succeed. Decrements
+    /// on every call. Default 0 (no conflicts).
+    conflicts_remaining: Arc<Mutex<u32>>,
+    /// Shared flag so the test fixture can flip rebase-state on and
+    /// off in lockstep with simulated conflicts.
+    paused: Arc<Mutex<bool>>,
 }
 
 impl MockGs {
     pub fn new(rec: CallRecorder) -> Self {
-        Self { rec }
+        Self {
+            rec,
+            conflicts_remaining: Arc::new(Mutex::new(0)),
+            paused: Arc::new(Mutex::new(false)),
+        }
+    }
+
+    /// Configure the mock to fail `n` calls of `stack_restack` with
+    /// `is_paused == true`, then succeed on the (n+1)th call. Tests
+    /// use this to drive the pause→resume path without touching git.
+    #[allow(dead_code)]
+    pub fn with_restack_conflicts(self, n: u32) -> Self {
+        *self.conflicts_remaining.lock().unwrap() = n;
+        if n > 0 {
+            *self.paused.lock().unwrap() = true;
+        }
+        self
+    }
+
+    /// Force the `is_paused` answer without touching the conflict
+    /// counter. Lets recovery tests assert behaviour when the rebase
+    /// directory persists across a "daemon restart".
+    #[allow(dead_code)]
+    pub fn set_paused(&self, paused: bool) {
+        *self.paused.lock().unwrap() = paused;
     }
 }
 
@@ -246,10 +290,24 @@ impl GsAdapter for MockGs {
     }
     async fn stack_restack(&self, _repo: &Path) -> Result<()> {
         self.rec.push(MockCall::GsStackRestack);
+        let mut remaining = self.conflicts_remaining.lock().unwrap();
+        if *remaining > 0 {
+            *remaining -= 1;
+            // Scripted conflict. We deliberately do NOT clear `paused`
+            // here even when the counter hits zero — the driver
+            // inspects `is_paused()` *before* the counter mutation is
+            // observable in a way the call chain can rely on, and the
+            // test fixture controls the simulated "user resolved"
+            // moment with `set_paused(false)`.
+            return Err(anyhow!("gs stack restack: simulated conflict"));
+        }
         Ok(())
     }
     async fn stack_submit(&self, _repo: &Path) -> Result<()> {
         self.rec.push(MockCall::GsStackSubmit);
         Ok(())
+    }
+    async fn is_paused(&self, _repo: &Path) -> Result<bool> {
+        Ok(*self.paused.lock().unwrap())
     }
 }

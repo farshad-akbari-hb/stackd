@@ -19,6 +19,12 @@ use serde::{Deserialize, Serialize};
 
 /// Persisted form of the FSM state — strings keep the journal
 /// portable across daemon versions.
+///
+/// `AwaitingConflictResolution` is a special non-type-state value: it
+/// only ever lives at the persisted/event boundary, never on a
+/// `Step<T>`. The driver journals it when `gs stack restack` returns
+/// non-zero while `.git/rebase-merge/` is populated — meaning the
+/// rebase paused on a conflict and is now waiting for the human.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FsmState {
@@ -28,9 +34,11 @@ pub enum FsmState {
     Retargeting,
     Deleting,
     Restacking,
+    AwaitingConflictResolution,
     Submitting,
     Done,
     Failed,
+    Aborted,
 }
 
 impl FsmState {
@@ -42,9 +50,11 @@ impl FsmState {
             FsmState::Retargeting => "retargeting",
             FsmState::Deleting => "deleting",
             FsmState::Restacking => "restacking",
+            FsmState::AwaitingConflictResolution => "awaiting_conflict_resolution",
             FsmState::Submitting => "submitting",
             FsmState::Done => "done",
             FsmState::Failed => "failed",
+            FsmState::Aborted => "aborted",
         }
     }
 }
@@ -198,9 +208,11 @@ mod tests {
             FsmState::Retargeting,
             FsmState::Deleting,
             FsmState::Restacking,
+            FsmState::AwaitingConflictResolution,
             FsmState::Submitting,
             FsmState::Done,
             FsmState::Failed,
+            FsmState::Aborted,
         ] {
             assert!(!state.name().is_empty());
         }

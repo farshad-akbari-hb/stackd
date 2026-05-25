@@ -17,13 +17,19 @@ pub mod orchestrator;
 mod invariants;
 
 pub use adapter::{CallRecorder, MockGh, MockGs, RealGh, RealGs};
-pub use driver::{merge_stack, recover_in_flight, CancelToken, StackMergeRequest};
+pub use driver::{
+    abort_paused, merge_stack, recover_in_flight, resume_paused, CancelToken,
+    StackMergeRequest,
+};
+// `StackMergeOutcome` is used implicitly by IPC serialization (via
+// `serde_json::json!`) — no caller names the type today. Kept on the
+// re-export surface for the v1.1 CLI and external consumers.
+#[allow(unused_imports)]
+pub use driver::StackMergeOutcome;
 pub use orchestrator::{run_happy_path, MergeRequest};
 
 // Forward-looking re-exports — consumed by tests + the CLI in v1.1.
 #[allow(unused_imports)]
 pub use adapter::{GhAdapter, GsAdapter, MockCall};
-#[allow(unused_imports)]
-pub use driver::StackMergeResult;
 #[allow(unused_imports)]
 pub use orchestrator::MergeReport;

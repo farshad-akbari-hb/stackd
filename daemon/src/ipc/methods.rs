@@ -16,11 +16,12 @@ use super::events::{Event, EventBus};
 use super::protocol::{
     BranchCheckoutParams, BranchCommitsParams, BranchCreateParams, BranchOpResultJson,
     BranchSubmitParams, BranchUpDownParams, EventNotification, HistoryListMergesParams,
-    HistoryPruneParams, HistoryPruneResult, MergeRunHappyPathParams, MergeStartStackParams,
-    Notification, PingResult, PrDiffParams, PrPostCommentParams, PrReviewThreadsParams,
-    PrSubmitReviewParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams,
-    ReposSetParams, ReposSetResult, RestackContinueResult, RestackResolveParams,
-    RestackResolveResult, RestackStartParams, RpcError, SubscribeParams, SubscribeResult,
+    HistoryPruneParams, HistoryPruneResult, MergeAbortParams, MergeAbortResult,
+    MergeRunHappyPathParams, MergeStartStackParams, Notification, PingResult, PrDiffParams,
+    PrPostCommentParams, PrReviewThreadsParams, PrSubmitReviewParams, ReposAddParams,
+    ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
+    RestackContinueResult, RestackResolveParams, RestackResolveResult, RestackStartParams,
+    RpcError, SubscribeParams, SubscribeResult,
 };
 use crate::app::AppState;
 use crate::branches::{self, BranchOpResult, RestackScope};
@@ -67,6 +68,7 @@ pub async fn dispatch(
         "restack.continue" => handle_restack_continue(ctx).await,
         "merge.run_happy_path" => handle_merge_run_happy_path(params, ctx).await,
         "merge.start_stack" => handle_merge_start_stack(params, ctx).await,
+        "merge.abort" => handle_merge_abort(params, ctx).await,
         "pr.diff" => handle_pr_diff(params, ctx).await,
         "pr.review_threads" => handle_pr_review_threads(params, ctx).await,
         "pr.post_comment" => handle_pr_post_comment(params, ctx).await,
@@ -289,14 +291,116 @@ async fn handle_restack_continue(ctx: Arc<MethodCtx>) -> Result<Value, RpcError>
         .await
         .map_err(|e| RpcError::internal(format!("gs continue: {e}")))?;
 
+    // Re-check rebase state after the continue. Three outcomes:
+    //   1. exit 0 + !in_rebase + no unmerged → conflict cleared. If a
+    //      stack-merge op is parked for this repo, spawn its resume.
+    //   2. exit 0 but still in rebase / unmerged → next file
+    //      conflicted; republish merge.conflict_paused for the parked
+    //      op so the UI doesn't think we're done.
+    //   3. exit != 0 → some other error; surface it to the caller.
+    let still_in_rebase = restack::git::in_rebase(&repo).await;
+    let unmerged = restack::git::list_unmerged(&repo)
+        .await
+        .map_err(|e| RpcError::internal(format!("list unmerged: {e}")))?;
+
+    let repo_id = id_for_path(&repo);
+    let mut resumed_op: Option<String> = None;
+
+    if exit_code == 0 && !still_in_rebase && unmerged.is_empty() {
+        // Conflict fully cleared. If a paused stack-merge is waiting
+        // on us, fire its resume in a detached task so the IPC reply
+        // returns immediately and the resume's own events stream
+        // through the same `merge.*` channels the GUI is subscribed
+        // to.
+        if let Some(op) = ctx
+            .app
+            .journal
+            .find_paused_op_for_repo(&repo_id)
+            .await
+            .map_err(|e| RpcError::internal(format!("find paused op: {e}")))?
+        {
+            resumed_op = Some(op.id.clone());
+            let app = ctx.app.clone();
+            tokio::spawn(async move {
+                let gh = merge::RealGh;
+                let gs = merge::RealGs;
+                let cancel = merge::CancelToken::new();
+                if let Err(err) = merge::resume_paused(
+                    &op.id,
+                    &app.journal,
+                    &app.events,
+                    &gh,
+                    &gs,
+                    &*app.label_adapter,
+                    &cancel,
+                )
+                .await
+                {
+                    tracing::error!(op = %op.id, ?err, "resume_paused failed");
+                    app.events.publish(Event {
+                        channel: "merge.failed".into(),
+                        data: serde_json::json!({
+                            "op_id": op.id,
+                            "error": err.to_string(),
+                            "phase": "resume",
+                        }),
+                    });
+                }
+            });
+        }
+    } else if still_in_rebase || !unmerged.is_empty() {
+        // Next file conflicted. If a paused op exists, keep the UI in
+        // the conflict view by re-emitting the pause event with the
+        // updated remaining-file count.
+        if let Some(op) = ctx
+            .app
+            .journal
+            .find_paused_op_for_repo(&repo_id)
+            .await
+            .map_err(|e| RpcError::internal(format!("find paused op: {e}")))?
+        {
+            ctx.events().publish(Event {
+                channel: "merge.conflict_paused".into(),
+                data: serde_json::json!({
+                    "op_id": op.id,
+                    "seq": op.last_paused_seq,
+                    "remaining_unmerged": unmerged.len(),
+                    "continuing": true,
+                }),
+            });
+        }
+    }
+
     ctx.events().publish(Event {
         channel: "restack.state".to_string(),
         data: serde_json::json!({
             "continue_exit_code": exit_code,
+            "in_rebase": still_in_rebase,
+            "remaining_unmerged": unmerged.len(),
         }),
     });
 
-    let result = RestackContinueResult { exit_code, stderr };
+    let result = RestackContinueResult {
+        exit_code,
+        stderr,
+        resumed_merge_op: resumed_op,
+    };
+    serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_merge_abort(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let MergeAbortParams { op_id } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("merge.abort params: {e}")))?,
+        None => return Err(RpcError::invalid_params("merge.abort requires params")),
+    };
+    merge::abort_paused(&op_id, &ctx.app.journal, &ctx.app.events)
+        .await
+        .map_err(|e| RpcError::internal(format!("merge.abort: {e}")))?;
+    let result = MergeAbortResult { aborted: true };
     serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
 }
 

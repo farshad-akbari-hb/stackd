@@ -327,6 +327,27 @@ pub struct RestackContinueResult {
     /// Stderr captured from the subprocess (informational; rebase
     /// continue may write progress here even on success).
     pub stderr: String,
+    /// True when, after the continue, we detected a parked stack-
+    /// merge op for this repo and spawned its resume task. The GUI
+    /// uses this to stay in the MergeProgress sheet (showing
+    /// "Resuming…") instead of routing back to plain restack UX.
+    #[serde(default)]
+    pub resumed_merge_op: Option<String>,
+}
+
+/// Params for `merge.abort`. The user has clicked the in-app Abort
+/// button on a paused stack-merge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeAbortParams {
+    pub op_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeAbortResult {
+    /// True if the journal flip happened. Always true on Ok response;
+    /// the field is here for forward compatibility (future: distinguish
+    /// "nothing to abort" responses).
+    pub aborted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

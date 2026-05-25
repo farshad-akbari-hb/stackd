@@ -100,3 +100,52 @@ pub async fn gs_continue(repo: &Path) -> Result<(i32, String)> {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     Ok((code, stderr))
 }
+
+/// Abort a paused gs restack. Used by the in-app "Abort merge" path
+/// so the user can roll back a parked stack-merge without dropping to
+/// the terminal. Returns Ok(()) even if there was nothing to abort —
+/// abort-on-clean-tree is a no-op we want to swallow silently so the
+/// FSM can drive idempotently.
+pub async fn gs_abort(repo: &Path) -> Result<(i32, String)> {
+    let output = Command::new("git-spice")
+        .args(["rebase", "abort"])
+        .current_dir(repo)
+        .output()
+        .await
+        .context("spawn git-spice rebase abort")?;
+    let code = output.status.code().unwrap_or(-1);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    Ok((code, stderr))
+}
+
+/// Turn on `rerere` (reuse recorded resolution) for this repo.
+/// Idempotent — git swallows the duplicate set. We enable both the
+/// flag and `autoupdate` so a recorded resolution is restaged
+/// automatically when the same conflict reappears (common when
+/// squash-merging a stack: every branch above the merged one usually
+/// hits the same docs / changelog conflict).
+///
+/// Set --local, never --global, so the user's other repos are
+/// untouched. The user can disable any time with
+/// `git config --unset rerere.enabled`.
+pub async fn set_rerere_enabled(repo: &Path) -> Result<()> {
+    let set = |key: &'static str, value: &'static str| async move {
+        let output = Command::new("git")
+            .args(["config", "--local", key, value])
+            .current_dir(repo)
+            .output()
+            .await
+            .with_context(|| format!("spawn git config {key}"))?;
+        if !output.status.success() {
+            return Err(anyhow!(
+                "git config {key} exited {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+    set("rerere.enabled", "true").await?;
+    set("rerere.autoupdate", "true").await?;
+    Ok(())
+}
