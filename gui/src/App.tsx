@@ -38,6 +38,7 @@ import {
   type PingResult,
   type Stack,
 } from "@/ipc";
+import type { MergeStrategy } from "@/hooks/useSettings";
 
 const APP_VERSION = "v1.0.0";
 
@@ -123,9 +124,15 @@ function App() {
   }, [stack]);
 
   /** Actually fire the IPC. Used by both the mock-mode immediate path
-   *  and the real-mode "Confirm" callback in MergeConfirmDialog. */
+   *  and the real-mode "Confirm" callback in MergeConfirmDialog. Strategy
+   *  is passed in (not read from settings) so the confirm dialog can
+   *  override the global default per run. */
   const runMerge = useCallback(
-    async (targets: MergeTarget[], useMock: boolean) => {
+    async (
+      targets: MergeTarget[],
+      useMock: boolean,
+      strategy: MergeStrategy,
+    ) => {
       if (!stack || targets.length === 0) return;
       setMerging(true);
       setMergeOpen(true);
@@ -133,7 +140,7 @@ function App() {
         await invoke("merge_start_stack", {
           branches: targets,
           trunk: stack.trunk,
-          strategy: settings.mergeStrategy,
+          strategy,
           useMock,
           mockDependents: [],
         });
@@ -143,7 +150,7 @@ function App() {
         setMerging(false);
       }
     },
-    [stack, settings.mergeStrategy],
+    [stack],
   );
 
   const onMergeStack = useCallback(() => {
@@ -154,15 +161,15 @@ function App() {
     }
     if (settings.enableRealMerges) {
       // Real mode: stage the targets, open the confirm dialog. The
-      // dialog's "Confirm" button calls runMerge(targets, false).
+      // dialog returns the final (subset, strategy) on confirm.
       setPendingTargets(targets);
       setConfirmOpen(true);
     } else {
       // Mock mode: skip the dialog. The recording mock makes this
-      // safe to do without a guard.
-      void runMerge(targets, true);
+      // safe to do without a guard. Use the global default strategy.
+      void runMerge(targets, true, settings.mergeStrategy);
     }
-  }, [buildMergeTargets, settings.enableRealMerges, runMerge]);
+  }, [buildMergeTargets, settings.enableRealMerges, settings.mergeStrategy, runMerge]);
 
   const showOnboarding = !onboardingDismissed && status === "connected" && !stack;
 
@@ -246,8 +253,8 @@ function App() {
             onOpenChange={setConfirmOpen}
             targets={pendingTargets}
             trunk={stack?.trunk ?? "main"}
-            strategy={settings.mergeStrategy}
-            onConfirm={() => runMerge(pendingTargets, false)}
+            defaultStrategy={settings.mergeStrategy}
+            onConfirm={(subset, strategy) => runMerge(subset, false, strategy)}
           />
           <CommandPalette stack={stack} onSelectBranch={setSelectedBranch} />
 
