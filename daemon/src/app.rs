@@ -6,12 +6,14 @@
 //!     per-repo GitHub poller)
 //!
 //! GitHub client selection happens once at boot:
-//!   - if `gh auth token` returns a token → OctocrabGhClient
+//!   - if `STACKD_GITHUB_TOKEN` is set or `gh auth token` returns a
+//!     token → OctocrabGhClient
 //!   - else (mock by default for dev, also covers offline runs) →
 //!     MockGhClient
 //!
-//! The choice is logged at INFO so it's obvious what the daemon is
-//! talking to.
+//! The choice — including which token source won — is logged at INFO
+//! so it's obvious what the daemon is talking to and which quota
+//! it's drawing from.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,8 +22,8 @@ use anyhow::Result;
 use chrono::{Duration, SecondsFormat, Utc};
 
 use crate::github::{
-    auth_token_from_gh, GhClient, MockGhClient, MockReviewClient, OctocrabGhClient,
-    OctocrabReviewClient, ReviewClient,
+    auth_token, spawn_rate_limit_poller, GhClient, MockGhClient, MockReviewClient,
+    OctocrabGhClient, OctocrabReviewClient, ReviewClient,
 };
 use crate::ipc::EventBus;
 use crate::journal::Journal;
@@ -42,6 +44,13 @@ impl AppState {
     pub async fn new(events: EventBus) -> Arc<Self> {
         let gh = build_gh_client().await;
         let reviews = build_review_client().await;
+
+        // Global rate-limit poller. One task, not per-repo — rate
+        // limits are scoped to the token, not the repo. The JoinHandle
+        // is intentionally dropped: tokio detaches (does NOT abort)
+        // on drop, and the OS reaps on daemon exit. We can keep it
+        // around when we add graceful shutdown.
+        let _rl_handle = spawn_rate_limit_poller(gh.clone(), events.clone());
         let journal_path = crate::paths::data_dir()
             .expect("data_dir")
             .join("journal.sqlite");
@@ -68,7 +77,10 @@ impl AppState {
             let cutoff_iso = cutoff.to_rfc3339_opts(SecondsFormat::Secs, true);
             match journal.prune_history(&cutoff_iso).await {
                 Ok(0) => {
-                    tracing::debug!(retain_days = days, "history retention sweep: nothing to prune");
+                    tracing::debug!(
+                        retain_days = days,
+                        "history retention sweep: nothing to prune"
+                    );
                 }
                 Ok(n) => {
                     tracing::info!(retain_days = days, pruned = n, "history retention sweep");
@@ -116,7 +128,10 @@ fn retain_days_from_env() -> Option<u32> {
         Ok(0) => None,
         Ok(n) => Some(n),
         Err(_) => {
-            tracing::warn!(value = trimmed, "STACKD_HISTORY_RETAIN_DAYS is not a positive integer; ignoring");
+            tracing::warn!(
+                value = trimmed,
+                "STACKD_HISTORY_RETAIN_DAYS is not a positive integer; ignoring"
+            );
             None
         }
     }
@@ -127,25 +142,29 @@ async fn build_gh_client() -> Arc<dyn GhClient> {
         tracing::info!("STACKD_GITHUB_MOCK set — using mock github client");
         return Arc::new(MockGhClient::new());
     }
-    match auth_token_from_gh().await {
-        Ok(Some(token)) => match OctocrabGhClient::new(token) {
+    match auth_token().await {
+        Ok(Some((token, source))) => match OctocrabGhClient::new(token) {
             Ok(c) => {
-                tracing::info!("github client: octocrab (gh auth token)");
+                tracing::info!(source = source.as_str(), "github client: octocrab");
                 Arc::new(c)
             }
             Err(err) => {
-                tracing::warn!(?err, "octocrab init failed; falling back to mock");
+                tracing::warn!(
+                    ?err,
+                    source = source.as_str(),
+                    "octocrab init failed; falling back to mock"
+                );
                 Arc::new(MockGhClient::new())
             }
         },
         Ok(None) => {
             tracing::info!(
-                "no gh auth token — using mock github client (set STACKD_GITHUB_TOKEN or run `gh auth login` for real data)"
+                "no github token — using mock github client (set STACKD_GITHUB_TOKEN or run `gh auth login` for real data)"
             );
             Arc::new(MockGhClient::new())
         }
         Err(err) => {
-            tracing::warn!(?err, "gh auth token failed; falling back to mock");
+            tracing::warn!(?err, "github auth resolution failed; falling back to mock");
             Arc::new(MockGhClient::new())
         }
     }
@@ -167,25 +186,32 @@ async fn build_review_client() -> Arc<dyn ReviewClient> {
         tracing::info!("STACKD_GITHUB_MOCK set — using mock review client");
         return Arc::new(MockReviewClient::new());
     }
-    match auth_token_from_gh().await {
-        Ok(Some(token)) => match OctocrabReviewClient::new(token) {
+    match auth_token().await {
+        Ok(Some((token, source))) => match OctocrabReviewClient::new(token) {
             Ok(c) => {
-                tracing::info!("review client: octocrab (gh auth token)");
+                tracing::info!(source = source.as_str(), "review client: octocrab");
                 Arc::new(c)
             }
             Err(err) => {
-                tracing::warn!(?err, "octocrab review init failed; falling back to mock");
+                tracing::warn!(
+                    ?err,
+                    source = source.as_str(),
+                    "octocrab review init failed; falling back to mock"
+                );
                 Arc::new(MockReviewClient::new())
             }
         },
         Ok(None) => {
             tracing::info!(
-                "no gh auth token — using mock review client (set STACKD_GITHUB_TOKEN or run `gh auth login` to enable real reviews)"
+                "no github token — using mock review client (set STACKD_GITHUB_TOKEN or run `gh auth login` to enable real reviews)"
             );
             Arc::new(MockReviewClient::new())
         }
         Err(err) => {
-            tracing::warn!(?err, "gh auth token failed; falling back to mock reviews");
+            tracing::warn!(
+                ?err,
+                "github auth resolution failed; falling back to mock reviews"
+            );
             Arc::new(MockReviewClient::new())
         }
     }

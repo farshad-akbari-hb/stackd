@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use octocrab::params::repos::Commitish;
-use stackd_shared::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
+use stackd_shared::{
+    ChecksCounts, CiState, MergeableState, PrState, PullRequest, RateLimitReport, RateLimitSnapshot,
+};
 use tokio::task::JoinSet;
 
 /// Owner/repo coordinate parsed from a GitHub remote URL.
@@ -49,7 +51,10 @@ impl RepoCoordinate {
         if owner.is_empty() || repo.is_empty() {
             return None;
         }
-        Some(Self { owner: owner.to_string(), repo: repo.to_string() })
+        Some(Self {
+            owner: owner.to_string(),
+            repo: repo.to_string(),
+        })
     }
 }
 
@@ -58,10 +63,16 @@ pub trait GhClient: Send + Sync {
     /// Fetch every open PR for `(owner, repo)` keyed by head-ref name.
     /// Implementations must NOT filter by base — the poller needs the
     /// full open-PR table to map each tracked branch.
-    async fn list_open_prs(
-        &self,
-        coord: &RepoCoordinate,
-    ) -> Result<HashMap<String, PullRequest>>;
+    async fn list_open_prs(&self, coord: &RepoCoordinate) -> Result<HashMap<String, PullRequest>>;
+
+    /// Fetch the current rate-limit snapshot across all GitHub buckets.
+    ///
+    /// `GET /rate_limit` is itself exempt from the limits it reports
+    /// (per GitHub docs), so the rate-limit poller can safely call
+    /// this on a cadence without back-pressure. Returns every bucket
+    /// GitHub reports so the GUI's tooltip stays complete as GitHub
+    /// adds new buckets.
+    async fn rate_limits(&self) -> Result<RateLimitReport>;
 }
 
 // ----- Mock -----------------------------------------------------------------
@@ -109,13 +120,41 @@ impl MockGhClient {
 
 #[async_trait]
 impl GhClient for MockGhClient {
-    async fn list_open_prs(
-        &self,
-        coord: &RepoCoordinate,
-    ) -> Result<HashMap<String, PullRequest>> {
+    async fn list_open_prs(&self, coord: &RepoCoordinate) -> Result<HashMap<String, PullRequest>> {
         let mut guard = self.inner.lock().unwrap();
         guard.call_count += 1;
         Ok(guard.repos.get(coord).cloned().unwrap_or_default())
+    }
+
+    async fn rate_limits(&self) -> Result<RateLimitReport> {
+        // Synthetic snapshot — keeps the GUI chip rendering in mock
+        // mode (UI dev / offline) without pretending GitHub is
+        // anywhere near the cap. We expose the two buckets users
+        // actually care about; real GitHub returns more, but mock
+        // mode doesn't need to mimic them all.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        Ok(RateLimitReport {
+            snapshots: vec![
+                RateLimitSnapshot {
+                    resource: "core".to_string(),
+                    limit: 5000,
+                    used: 0,
+                    remaining: 5000,
+                    reset_at_unix: now + 3600,
+                },
+                RateLimitSnapshot {
+                    resource: "graphql".to_string(),
+                    limit: 5000,
+                    used: 0,
+                    remaining: 5000,
+                    reset_at_unix: now + 3600,
+                },
+            ],
+            fetched_at_unix: now,
+        })
     }
 }
 
@@ -138,10 +177,7 @@ impl OctocrabGhClient {
 
 #[async_trait]
 impl GhClient for OctocrabGhClient {
-    async fn list_open_prs(
-        &self,
-        coord: &RepoCoordinate,
-    ) -> Result<HashMap<String, PullRequest>> {
+    async fn list_open_prs(&self, coord: &RepoCoordinate) -> Result<HashMap<String, PullRequest>> {
         // M1 W2 uses the REST `/pulls?state=open&per_page=100`
         // endpoint, paginated. The GraphQL single-query optimization
         // from the plan §3 Week 2 is deferred — REST is plenty for a
@@ -202,6 +238,56 @@ impl GhClient for OctocrabGhClient {
             }
         }
         Ok(out)
+    }
+
+    async fn rate_limits(&self) -> Result<RateLimitReport> {
+        // GitHub /rate_limit response. Shape:
+        //   { "resources": { "core": { "limit": 5000, "used": 0,
+        //     "remaining": 5000, "reset": 1234567890 }, ... } }
+        // The top-level "rate" field is legacy and duplicates "core";
+        // we ignore it.
+        //
+        // This endpoint is exempt from rate limits per GitHub docs,
+        // so the poller can call it freely without back-pressure.
+        #[derive(serde::Deserialize)]
+        struct Bucket {
+            limit: u32,
+            used: u32,
+            remaining: u32,
+            reset: u64,
+        }
+        #[derive(serde::Deserialize)]
+        struct Resp {
+            resources: HashMap<String, Bucket>,
+        }
+
+        let resp: Resp = self
+            .client
+            .get("/rate_limit", None::<&()>)
+            .await
+            .map_err(|e| anyhow!("rate_limit GET: {e}"))?;
+
+        let snapshots = resp
+            .resources
+            .into_iter()
+            .map(|(resource, b)| RateLimitSnapshot {
+                resource,
+                limit: b.limit,
+                used: b.used,
+                remaining: b.remaining,
+                reset_at_unix: b.reset,
+            })
+            .collect();
+
+        let fetched_at_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        Ok(RateLimitReport {
+            snapshots,
+            fetched_at_unix,
+        })
     }
 }
 
@@ -314,14 +400,44 @@ fn map_octocrab_pr(
 
 // ----- Auth helpers ---------------------------------------------------------
 
-/// Run `gh auth token` and return the trimmed token. Returns
-/// `Ok(None)` if `gh` isn't installed or isn't authenticated, so the
-/// daemon can fall back to the mock client.
-pub async fn auth_token_from_gh() -> Result<Option<String>> {
-    if let Ok(env_token) = std::env::var("STACKD_GITHUB_TOKEN") {
-        if !env_token.is_empty() {
-            return Ok(Some(env_token));
+/// Where a GitHub token came from. Surfaced to the daemon's startup
+/// logs so users can tell at a glance whether their
+/// `STACKD_GITHUB_TOKEN` override actually took effect, vs. the
+/// implicit `gh auth token` fallback. Useful when triaging "why did
+/// my quota get drained" — the daemon and the user's interactive
+/// shell may be sharing one token without the user realizing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenSource {
+    /// `STACKD_GITHUB_TOKEN` env var — preferred so the daemon's
+    /// quota stays isolated from the user's interactive `gh` traffic
+    /// on the same machine.
+    Env,
+    /// Shelled out to `gh auth token` and got a token back.
+    Gh,
+}
+
+impl TokenSource {
+    /// Human-friendly label for log lines and the Settings screen.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TokenSource::Env => "STACKD_GITHUB_TOKEN",
+            TokenSource::Gh => "gh auth token",
         }
+    }
+}
+
+/// Resolve a GitHub token, preferring the env var.
+///
+/// Returns `Ok(None)` when neither source yields a non-empty token,
+/// so the daemon can fall back to the mock client cleanly.
+///
+/// Precedence:
+///   1. `STACKD_GITHUB_TOKEN` env var (any non-empty value).
+///   2. `gh auth token` (shells out; tolerates `gh` not installed
+///      or not authenticated by returning `None`).
+pub async fn auth_token() -> Result<Option<(String, TokenSource)>> {
+    if let Some(token) = env_token_value(std::env::var("STACKD_GITHUB_TOKEN").ok()) {
+        return Ok(Some((token, TokenSource::Env)));
     }
     let output = match tokio::process::Command::new("gh")
         .args(["auth", "token"])
@@ -338,8 +454,15 @@ pub async fn auth_token_from_gh() -> Result<Option<String>> {
     if token.is_empty() {
         Ok(None)
     } else {
-        Ok(Some(token))
+        Ok(Some((token, TokenSource::Gh)))
     }
+}
+
+/// Pure helper for the env-var branch. Factored out so unit tests
+/// don't need to mutate `std::env` (which is racy in parallel test
+/// runs) and so the trimming/empty-check rule has one home.
+fn env_token_value(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 #[cfg(test)]
@@ -363,5 +486,39 @@ mod tests {
     #[test]
     fn rejects_non_github() {
         assert!(RepoCoordinate::parse("https://gitlab.com/foo/bar.git").is_none());
+    }
+
+    // ----- env_token_value -----
+    // We test the env-precedence rule via this pure helper instead of
+    // calling `auth_token()`. Mutating real env vars under `cargo
+    // test` (which runs cases in parallel) leads to flaky cross-test
+    // pollution — keep the env access at the boundary.
+
+    #[test]
+    fn env_token_value_returns_non_empty_token() {
+        assert_eq!(
+            env_token_value(Some("abc123".into())),
+            Some("abc123".into())
+        );
+    }
+
+    #[test]
+    fn env_token_value_trims_whitespace() {
+        assert_eq!(env_token_value(Some("  abc  ".into())), Some("abc".into()));
+    }
+
+    #[test]
+    fn env_token_value_treats_missing_and_blank_alike() {
+        assert_eq!(env_token_value(None), None);
+        assert_eq!(env_token_value(Some(String::new())), None);
+        assert_eq!(env_token_value(Some("   ".into())), None);
+    }
+
+    #[test]
+    fn token_source_labels_are_stable() {
+        // The strings are surfaced in logs and the Settings screen;
+        // a rename here is a visible change worth catching.
+        assert_eq!(TokenSource::Env.as_str(), "STACKD_GITHUB_TOKEN");
+        assert_eq!(TokenSource::Gh.as_str(), "gh auth token");
     }
 }

@@ -7,6 +7,7 @@ pub mod commits;
 pub mod diff;
 pub mod history;
 pub mod pr;
+pub mod rate_limit;
 pub mod repos;
 pub mod review;
 pub mod stack;
@@ -15,6 +16,7 @@ pub use commits::BranchCommit;
 pub use diff::{DiffMode, FileDiff, FileStatus};
 pub use history::{MergeHistoryEntry, MergedPrEntry};
 pub use pr::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
+pub use rate_limit::{RateLimitReport, RateLimitSnapshot};
 pub use repos::{RepoList, RepoSummary};
 pub use review::{DraftComment, ReviewComment, ReviewEvent, ReviewThread};
 pub use stack::{Branch, Stack};
@@ -64,5 +66,7 @@ mod tests {
         pr::ChecksCounts::export(&cfg).expect("export ChecksCounts");
         MergeHistoryEntry::export(&cfg).expect("export MergeHistoryEntry");
         MergedPrEntry::export(&cfg).expect("export MergedPrEntry");
+        RateLimitSnapshot::export(&cfg).expect("export RateLimitSnapshot");
+        RateLimitReport::export(&cfg).expect("export RateLimitReport");
     }
 }
