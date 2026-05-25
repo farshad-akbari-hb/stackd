@@ -21,15 +21,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
+import { BranchDetail } from "@/components/BranchDetail";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeConfirmDialog, type MergeTarget } from "@/components/MergeConfirmDialog";
 import { MergeProgress } from "@/components/MergeProgress";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
+import { PipelineTimeline } from "@/components/PipelineTimeline";
 import { PrDetail } from "@/components/PrDetail";
 import { SettingsView } from "@/components/SettingsView";
 import { SidebarShell, type Screen } from "@/components/SidebarShell";
-import { StackTree } from "@/components/StackTree";
 import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/button";
 import { useSettings, type MergeStrategy } from "@/hooks/useSettings";
@@ -241,9 +242,7 @@ function App() {
   );
 }
 
-/* ─── Stack screen ─────────────────────────────────────────
- * Phase 2 keeps the existing StackTree as a placeholder; phase 3
- * replaces it with the horizontal Pipeline timeline + BranchDetail. */
+/* ─── Stack screen — Pipeline timeline + BranchDetail. ───── */
 function StackScreen({
   stack,
   stackError,
@@ -256,6 +255,7 @@ function StackScreen({
   onSelectBranch,
   onRefresh,
   onMergeStack,
+  onOpenReview,
 }: {
   stack: Stack | null;
   stackError: string | null;
@@ -313,25 +313,46 @@ function StackScreen({
         </div>
       </div>
 
-      {/* Body — phase 3 swaps this for PipelineTimeline + BranchDetail. */}
-      <div className="px-8 pb-8">
-        {stackError ? (
-          <p className="text-sm text-destructive">{stackError}</p>
-        ) : stack ? (
-          <div className="rounded-lg border border-border bg-card p-5">
-            <StackTree
+      {/* Pipeline timeline + branch detail. */}
+      {stackError ? (
+        <p className="px-8 pb-8 text-sm text-destructive">{stackError}</p>
+      ) : stack ? (
+        <>
+          <PipelineTimeline
+            stack={stack}
+            selectedBranch={selectedBranch}
+            onSelectBranch={onSelectBranch}
+          />
+          {selectedBranch && (
+            <SelectedBranchDetail
               stack={stack}
               selectedBranch={selectedBranch}
-              onSelectBranch={onSelectBranch}
+              onOpenReview={onOpenReview}
             />
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No active repo yet. Add one in the sidebar.
-          </p>
-        )}
-      </div>
+          )}
+        </>
+      ) : (
+        <p className="px-8 pb-8 text-sm text-muted-foreground">
+          No active repo yet. Add one in the sidebar.
+        </p>
+      )}
     </div>
+  );
+}
+
+function SelectedBranchDetail({
+  stack,
+  selectedBranch,
+  onOpenReview,
+}: {
+  stack: Stack;
+  selectedBranch: string;
+  onOpenReview: () => void;
+}) {
+  const branch = stack.branches.find((b) => b.name === selectedBranch);
+  if (!branch) return null;
+  return (
+    <BranchDetail stack={stack} branch={branch} onOpenReview={onOpenReview} />
   );
 }
 

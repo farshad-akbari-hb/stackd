@@ -27,7 +27,7 @@ import type { Stack } from "@/ipc";
 
 interface CommandPaletteProps {
   stack: Stack | null;
-  /** Set the focused branch in the main pane (StackTree selection). */
+  /** Set the focused branch in the Pipeline timeline. */
   onSelectBranch?: (name: string) => void;
 }
 
