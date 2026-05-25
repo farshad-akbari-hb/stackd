@@ -12,4 +12,11 @@ review_decision: string | null, ci_state: CiState, mergeable: MergeableState,
  * ISO-8601 timestamp string. We carry as string to avoid pulling
  * chrono into shared; UI parses with date-fns.
  */
-last_updated: string, };
+last_updated: string, 
+/**
+ * PR body / description (Markdown). Present when the GitHub API
+ * returns it; null for PRs without a body or when the poller
+ * is using the mock client. `#[serde(default)]` so older Stack
+ * snapshots without the field deserialize cleanly.
+ */
+body: string | null, };

@@ -208,6 +208,7 @@ fn map_octocrab_pr(pr: octocrab::models::pulls::SimplePullRequest) -> Option<Pul
         ci_state: CiState::None,
         mergeable,
         last_updated: pr.updated_at.to_rfc3339(),
+        body: pr.body,
     })
 }
 

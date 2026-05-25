@@ -21,6 +21,12 @@ pub struct PullRequest {
     /// ISO-8601 timestamp string. We carry as string to avoid pulling
     /// chrono into shared; UI parses with date-fns.
     pub last_updated: String,
+    /// PR body / description (Markdown). Present when the GitHub API
+    /// returns it; null for PRs without a body or when the poller
+    /// is using the mock client. `#[serde(default)]` so older Stack
+    /// snapshots without the field deserialize cleanly.
+    #[serde(default)]
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

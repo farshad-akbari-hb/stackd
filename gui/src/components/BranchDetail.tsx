@@ -42,10 +42,19 @@ export function BranchDetail({ stack, branch, onOpenReview }: BranchDetailProps)
     );
   }
 
+  const body = branch.pr?.body?.trim();
   return (
     // Design padding: 20 / 28 / 24 (top / lr / bottom).
     <div className="border-t border-border-soft px-7 pt-5 pb-6">
       <Header branch={branch} onOpenReview={onOpenReview} />
+      {body && (
+        // Design: margin 0 0 16, color t.muted, fontSize 14, lineHeight 1.55.
+        // First line only — full body lives in the conversation tab so this
+        // stays a compact summary on the Stack screen.
+        <p className="mb-4 line-clamp-3 text-[14px] leading-[1.55] text-muted-foreground whitespace-pre-line">
+          {body}
+        </p>
+      )}
       <FileList stack={stack} branch={branch} />
     </div>
   );
