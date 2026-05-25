@@ -103,39 +103,61 @@ export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="flex h-[60vh] flex-col">
-        <SheetHeader className="shrink-0">
-          <SheetTitle>Merge progress</SheetTitle>
-          <SheetDescription>
-            Live FSM steps from the daemon. Closes automatically when the
-            merge completes.
+      <SheetContent
+        side="bottom"
+        className="flex h-[60vh] flex-col bg-card px-6 py-5"
+      >
+        <SheetHeader className="shrink-0 gap-1">
+          <SheetTitle className="font-serif text-[22px] italic leading-tight text-foreground">
+            Merge progress
+          </SheetTitle>
+          <SheetDescription className="text-[12.5px] text-muted-foreground">
+            Live FSM steps from the daemon. The sheet closes automatically
+            when the merge completes.
           </SheetDescription>
         </SheetHeader>
 
-        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto rounded-md border border-border bg-muted/20 p-3 text-sm">
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto rounded-md border border-border-soft bg-secondary p-3">
           {events.length === 0 && !completed && !failed && (
-            <p className="text-muted-foreground">Waiting for merge events…</p>
+            <p className="text-[13px] text-muted-foreground">
+              Waiting for merge events…
+            </p>
           )}
           {events.map((e, i) => (
-            <div key={i} className="flex items-center gap-2 font-mono text-xs">
-              <Badge variant="outline" className="font-mono text-[0.7rem]">
+            <div
+              key={i}
+              className="flex items-center gap-2.5 font-mono text-[12px]"
+            >
+              <Badge
+                variant="outline"
+                className="border-border-soft font-mono text-[10px] text-muted-foreground"
+              >
                 {e.state ?? e.phase ?? "?"}
               </Badge>
-              <span className="truncate">{e.branch ?? "(stack)"}</span>
+              <span className="truncate text-foreground">
+                {e.branch ?? "(stack)"}
+              </span>
             </div>
           ))}
           {completed && (
-            <p className="mt-2 font-medium text-emerald-600 dark:text-emerald-400">
+            <p className="mt-2 font-mono text-[12.5px] font-medium text-success">
               ✓ merge complete (op {completed})
             </p>
           )}
           {failed && (
-            <p className="mt-2 font-medium text-destructive">✗ {failed}</p>
+            <p className="mt-2 font-mono text-[12.5px] font-medium text-destructive">
+              ✗ {failed}
+            </p>
           )}
         </div>
 
-        <div className="mt-3 flex shrink-0 items-center justify-between gap-2">
-          <Button size="sm" variant="ghost" onClick={reset}>
+        <div className="mt-4 flex shrink-0 items-center justify-between gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={reset}
+            className="text-muted-foreground"
+          >
             Clear log
           </Button>
           <SheetClose asChild>

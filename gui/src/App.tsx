@@ -24,6 +24,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { BranchDetail } from "@/components/BranchDetail";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
+import { HistoryView } from "@/components/HistoryView";
 import { MergeConfirmDialog, type MergeTarget } from "@/components/MergeConfirmDialog";
 import { MergeProgress } from "@/components/MergeProgress";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
@@ -212,7 +213,7 @@ function App() {
               onPickBranch={() => setScreen("stack")}
             />
           )}
-          {screen === "history" && <HistoryPlaceholder />}
+          {screen === "history" && <HistoryView stack={stack} />}
           {screen === "conflict" && (
             <div className="h-full overflow-y-auto p-7">
               <ConflictView />
@@ -383,17 +384,6 @@ function ReviewScreen({
     );
   }
   return <PrDetail stack={stack} branch={branch} />;
-}
-
-function HistoryPlaceholder() {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <h2 className="text-2xl text-foreground">History</h2>
-      <p className="max-w-md text-sm text-muted-foreground">
-        Dedicated history view arrives in the next phase of the redesign.
-      </p>
-    </div>
-  );
 }
 
 /** Heuristic: take the longest common prefix of the non-trunk branch
