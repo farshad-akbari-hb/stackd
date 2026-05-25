@@ -1,14 +1,82 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+//! Tauri shell entry point.
+//!
+//! Owns:
+//!   - the `DaemonClient` that holds the live Unix-socket connection
+//!   - Tauri commands (`daemon_status`, `daemon_ping`, `daemon_subscribe`)
+//!     that the React side `invoke()`s
+//!   - Tauri events bubbled up to the frontend:
+//!       daemon://status  — payload: { status: "connected" | ... }
+//!       daemon://event   — payload: { subscription_id, channel, data }
+//!
+//! The thin Tauri layer just translates between the React `invoke()`
+//! contract and the daemon's NDJSON-over-Unix-socket contract.
+
+mod daemon_client;
+mod paths;
+
+use std::sync::Arc;
+
+use daemon_client::{DaemonClient, DaemonStatus, EventPayload};
+use serde_json::Value;
+use tauri::{Emitter, Manager, State};
+
+const EVT_STATUS: &str = "daemon://status";
+const EVT_EVENT: &str = "daemon://event";
+
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+async fn daemon_status(state: State<'_, DaemonClient>) -> Result<DaemonStatus, String> {
+    Ok(state.status().await)
+}
+
+#[tauri::command]
+async fn daemon_ping(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("ping", None).await
+}
+
+#[tauri::command]
+async fn daemon_subscribe(
+    channel: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({ "channel": channel });
+    state.call("subscribe", Some(params)).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .setup(|app| {
+            // Single shared handle. Tauri emits events globally via
+            // app_handle; each callback clones what it needs.
+            let app_handle = app.handle().clone();
+
+            let socket_path = paths::socket_path()
+                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+
+            let event_handle = app_handle.clone();
+            let on_event = Arc::new(move |payload: EventPayload| {
+                if let Err(err) = event_handle.emit(EVT_EVENT, payload) {
+                    tracing::warn!(?err, "emit daemon event failed");
+                }
+            });
+
+            let status_handle = app_handle.clone();
+            let on_status = Arc::new(move |status: DaemonStatus| {
+                if let Err(err) = status_handle.emit(EVT_STATUS, status) {
+                    tracing::warn!(?err, "emit daemon status failed");
+                }
+            });
+
+            let client = DaemonClient::spawn(socket_path, on_event, on_status);
+            app.manage(client);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            daemon_status,
+            daemon_ping,
+            daemon_subscribe
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

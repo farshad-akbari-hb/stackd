@@ -1,0 +1,149 @@
+//! Wire protocol for daemon ↔ shell IPC.
+//!
+//! Framing: newline-delimited JSON (NDJSON) over a Unix socket. One
+//! JSON value per line; lines never contain literal `\n`.
+//!
+//! Message shape mirrors JSON-RPC 2.0 but is intentionally minimal —
+//! we hand-roll for the M0 spike. Migration to jsonrpsee is tracked in
+//! IMPLEMENTATION-PLAN.md §12 / M0-RESULTS.md.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// A request from the shell to the daemon.
+///
+/// `id == None` means the message is a notification (no response
+/// expected). We currently always use ids, but keep the field optional
+/// so client implementations can omit it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Request {
+    pub jsonrpc: String,
+    pub method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+}
+
+/// A response to a `Request`. Either `result` or `error` is present.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Response {
+    pub jsonrpc: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<RpcError>,
+    pub id: Option<u64>,
+}
+
+/// A server-initiated notification (no response expected).
+///
+/// Used for subscription deliveries: `method = "event"`, params carry
+/// `{ subscription_id, data }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Notification {
+    pub jsonrpc: String,
+    pub method: String,
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RpcError {
+    pub code: i32,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+impl RpcError {
+    pub fn method_not_found(method: &str) -> Self {
+        Self {
+            code: -32601,
+            message: format!("Method not found: {method}"),
+            data: None,
+        }
+    }
+
+    pub fn invalid_params(msg: impl Into<String>) -> Self {
+        Self {
+            code: -32602,
+            message: msg.into(),
+            data: None,
+        }
+    }
+
+    pub fn internal(msg: impl Into<String>) -> Self {
+        Self {
+            code: -32603,
+            message: msg.into(),
+            data: None,
+        }
+    }
+
+    pub fn parse_error(msg: impl Into<String>) -> Self {
+        Self {
+            code: -32700,
+            message: msg.into(),
+            data: None,
+        }
+    }
+}
+
+impl Response {
+    pub fn ok(id: Option<u64>, result: Value) -> Self {
+        Self {
+            jsonrpc: "2.0".into(),
+            result: Some(result),
+            error: None,
+            id,
+        }
+    }
+
+    pub fn err(id: Option<u64>, error: RpcError) -> Self {
+        Self {
+            jsonrpc: "2.0".into(),
+            result: None,
+            error: Some(error),
+            id,
+        }
+    }
+}
+
+impl Notification {
+    pub fn new(method: impl Into<String>, params: Value) -> Self {
+        Self {
+            jsonrpc: "2.0".into(),
+            method: method.into(),
+            params,
+        }
+    }
+}
+
+// ----- Method-specific param/result types ---------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PingResult {
+    /// Server-side timestamp in milliseconds since epoch; lets the
+    /// client compute round-trip without timezone fuss.
+    pub server_time_ms: u64,
+    /// Daemon version banner.
+    pub daemon_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubscribeParams {
+    pub channel: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubscribeResult {
+    pub subscription_id: String,
+}
+
+/// Payload of the `event` notification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventNotification {
+    pub subscription_id: String,
+    pub channel: String,
+    pub data: Value,
+}

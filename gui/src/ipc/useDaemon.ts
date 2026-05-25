@@ -1,0 +1,90 @@
+/**
+ * useDaemon — React hook over the Tauri daemon-client commands.
+ *
+ * Single responsibility: maintain the daemon connection status, expose
+ * `ping()` + `subscribe()` callable from any component, and surface
+ * the streamed `daemon://event` notifications via a callback.
+ *
+ * Day 1 keeps it minimal — a single hook subscribed once at the App
+ * root. Per-route hooks come in M1 along with Zustand stores.
+ */
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type {
+  DaemonEvent,
+  DaemonStatus,
+  PingResult,
+  SubscribeResult,
+} from "./types";
+
+const EVT_STATUS = "daemon://status";
+const EVT_EVENT = "daemon://event";
+
+export interface UseDaemonOptions {
+  /**
+   * Optional handler invoked for every pushed event. Identity is
+   * compared via `useEffect` deps — wrap in `useCallback` to avoid
+   * resubscribing on every render.
+   */
+  onEvent?: (event: DaemonEvent) => void;
+}
+
+export interface UseDaemonResult {
+  status: DaemonStatus;
+  ping: () => Promise<{ result: PingResult; rttMs: number }>;
+  subscribe: (channel: string) => Promise<SubscribeResult>;
+}
+
+export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
+  const [status, setStatus] = useState<DaemonStatus>("connecting");
+
+  // Hold the latest onEvent in a ref so we don't tear down the Tauri
+  // listener every time the parent re-renders.
+  const onEventRef = useRef<UseDaemonOptions["onEvent"]>(options.onEvent);
+  onEventRef.current = options.onEvent;
+
+  useEffect(() => {
+    let unlistenStatus: UnlistenFn | undefined;
+    let unlistenEvent: UnlistenFn | undefined;
+    let cancelled = false;
+
+    (async () => {
+      // Seed status from the current value before any pushes arrive.
+      try {
+        const initial = await invoke<DaemonStatus>("daemon_status");
+        if (!cancelled) setStatus(initial);
+      } catch {
+        // Tauri not ready yet — ignore; the status event will arrive.
+      }
+
+      unlistenStatus = await listen<DaemonStatus>(EVT_STATUS, (e) => {
+        setStatus(e.payload);
+      });
+      unlistenEvent = await listen<DaemonEvent>(EVT_EVENT, (e) => {
+        onEventRef.current?.(e.payload);
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      unlistenStatus?.();
+      unlistenEvent?.();
+    };
+  }, []);
+
+  const ping = useCallback(async () => {
+    const t0 = performance.now();
+    const result = await invoke<PingResult>("daemon_ping");
+    const rttMs = performance.now() - t0;
+    return { result, rttMs };
+  }, []);
+
+  const subscribe = useCallback(async (channel: string) => {
+    return invoke<SubscribeResult>("daemon_subscribe", { channel });
+  }, []);
+
+  return { status, ping, subscribe };
+}
