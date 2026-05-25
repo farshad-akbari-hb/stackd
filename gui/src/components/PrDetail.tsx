@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { ConversationTab } from "@/components/ConversationTab";
 import { DiffViewer } from "@/components/DiffViewer";
 import { FileTree } from "@/components/FileTree";
+import { ReviewActionsButton } from "@/components/ReviewActionsButton";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -184,6 +185,18 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
             >
               {loading ? "…" : "↻"}
             </Button>
+            {branch.pr && (
+              <ReviewActionsButton
+                owner={branch.pr.owner}
+                repo={branch.pr.repo}
+                prNumber={branch.pr.number}
+                onSubmitted={() => {
+                  // Refresh diff is irrelevant after a review; the
+                  // Conversation tab refreshes its own threads on
+                  // remount. No-op here keeps the header dumb.
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -249,8 +262,12 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
           <div className="flex-1 overflow-y-auto px-7 py-5">
             {branch.pr ? (
               <ConversationTab
-                owner="mock"
-                repo="mock"
+                // Pre-Phase-B snapshots / mock fixtures may not carry
+                // owner/repo. Fall back to "mock" so the existing M4
+                // form keeps round-tripping against MockReviewClient
+                // when STACKD_REVIEWS=mock is set.
+                owner={branch.pr.owner || "mock"}
+                repo={branch.pr.repo || "mock"}
                 prNumber={branch.pr.number}
               />
             ) : (

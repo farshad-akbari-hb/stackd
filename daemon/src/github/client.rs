@@ -166,7 +166,7 @@ impl GhClient for OctocrabGhClient {
             for pr in prs.items.into_iter() {
                 let head_ref = pr.head.ref_field.clone();
                 let head_sha = pr.head.sha.clone();
-                if let Some(mapped) = map_octocrab_pr(pr) {
+                if let Some(mapped) = map_octocrab_pr(pr, coord) {
                     out.insert(head_ref.clone(), mapped);
                     to_fetch_checks.push((head_ref, head_sha));
                 }
@@ -266,7 +266,10 @@ fn aggregate_checks(runs: &[octocrab::models::checks::CheckRun]) -> ChecksCounts
 /// types are widely Optional and the REST API is occasionally
 /// sparse. Returning `Option` lets us skip PRs that lack essentials
 /// (no head ref → can't key by branch).
-fn map_octocrab_pr(pr: octocrab::models::pulls::SimplePullRequest) -> Option<PullRequest> {
+fn map_octocrab_pr(
+    pr: octocrab::models::pulls::SimplePullRequest,
+    coord: &RepoCoordinate,
+) -> Option<PullRequest> {
     // octocrab v0.51 `SimplePullRequest`:
     //   state: IssueState (Open|Closed, non-optional)
     //   title: String
@@ -300,6 +303,12 @@ fn map_octocrab_pr(pr: octocrab::models::pulls::SimplePullRequest) -> Option<Pul
         // fetch; default zeros let the UI hide the row gracefully
         // until the fetch lands.
         checks: ChecksCounts::default(),
+        // (owner, repo) come from the poller's RepoCoordinate; the
+        // GUI uses them to address write operations (reviews,
+        // comments) without having to plumb the active-repo state
+        // through every consumer.
+        owner: coord.owner.clone(),
+        repo: coord.repo.clone(),
     })
 }
 

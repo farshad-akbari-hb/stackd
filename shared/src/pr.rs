@@ -21,6 +21,16 @@ pub struct PullRequest {
     /// ISO-8601 timestamp string. We carry as string to avoid pulling
     /// chrono into shared; UI parses with date-fns.
     pub last_updated: String,
+    /// GitHub owner (org or user). Populated by the poller from the
+    /// active repo's RepoCoordinate so the GUI knows where to send
+    /// write operations (reviews, comments). Empty string only for
+    /// pre-Phase-B snapshots / mock fixtures that haven't been
+    /// updated — guard with `if (pr.owner)` on the consumer side.
+    #[serde(default)]
+    pub owner: String,
+    /// GitHub repo name. Companion to `owner`. Same defaulting rules.
+    #[serde(default)]
+    pub repo: String,
     /// PR body / description (Markdown). Present when the GitHub API
     /// returns it; null for PRs without a body or when the poller
     /// is using the mock client. `#[serde(default)]` so older Stack

@@ -15,6 +15,18 @@ review_decision: string | null, ci_state: CiState, mergeable: MergeableState,
  */
 last_updated: string, 
 /**
+ * GitHub owner (org or user). Populated by the poller from the
+ * active repo's RepoCoordinate so the GUI knows where to send
+ * write operations (reviews, comments). Empty string only for
+ * pre-Phase-B snapshots / mock fixtures that haven't been
+ * updated — guard with `if (pr.owner)` on the consumer side.
+ */
+owner: string, 
+/**
+ * GitHub repo name. Companion to `owner`. Same defaulting rules.
+ */
+repo: string, 
+/**
  * PR body / description (Markdown). Present when the GitHub API
  * returns it; null for PRs without a body or when the poller
  * is using the mock client. `#[serde(default)]` so older Stack
