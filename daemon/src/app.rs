@@ -71,7 +71,10 @@ impl AppState {
         self.repos.set_active(&summary.id).await
     }
 
-    /// Path of the currently-active repo (or None).
+    /// Path of the currently-active repo (or None). Kept around for
+    /// the v1.1 CLI which wants this without going through the IPC
+    /// roundtrip.
+    #[allow(dead_code)]
     pub async fn active_repo_path(&self) -> Option<PathBuf> {
         self.repos.active_path().await
     }

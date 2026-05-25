@@ -15,7 +15,6 @@
 //! safe (gh pr merge is idempotent; gh pr edit --base is idempotent;
 //! git push --delete tolerates already-gone).
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 /// Persisted form of the FSM state — strings keep the journal
@@ -140,6 +139,10 @@ fn _compile_ordering_proof(s: Step<Planned>) -> Step<Submitted> {
 }
 
 /// Run-time access to the underlying state name for journal records.
+/// The runtime code uses `FsmState::name()` directly; this trait
+/// version exists so future generic step-handlers can constrain on it
+/// without naming each marker individually.
+#[allow(dead_code)]
 pub trait StateName {
     fn name(&self) -> &'static str;
 }
@@ -204,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn step_advances_through_full_sequence() -> Result<()> {
+    fn step_advances_through_full_sequence() {
         let s = Step::<Planned>::new(0, "feature/a".into(), Some(7));
         let _final: Step<Submitted> = s
             .into_merged()
@@ -213,6 +216,5 @@ mod tests {
             .into_deleted()
             .into_restacked()
             .into_submitted();
-        Ok(())
     }
 }

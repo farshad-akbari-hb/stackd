@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::adapter::{GhAdapter, GsAdapter};
@@ -57,6 +57,11 @@ impl CancelToken {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Take a clonable handle that can flip the cancel flag from
+    /// outside the merge task. v1 doesn't wire this to IPC yet
+    /// (D21 — deferred to v1.1); the handle exists so tests can
+    /// drive the cancel path.
+    #[allow(dead_code)]
     pub fn handle(&self) -> CancelHandle {
         CancelHandle { flag: self.flag.clone() }
     }
@@ -65,11 +70,16 @@ impl CancelToken {
     }
 }
 
+/// Cancel handle reserved for v1.1's IPC-driven cancel-mid-merge.
+/// Constructed via `CancelToken::handle()`; tests exercise the path
+/// end-to-end.
+#[allow(dead_code)]
 #[derive(Clone)]
 pub struct CancelHandle {
     flag: Arc<AtomicBool>,
 }
 
+#[allow(dead_code)]
 impl CancelHandle {
     pub fn cancel(&self) {
         self.flag.store(true, Ordering::Release);

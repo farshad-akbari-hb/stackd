@@ -85,6 +85,8 @@ impl MockGhClient {
     }
 
     /// Seed PRs for a repo. Call before any `list_open_prs`.
+    /// Used by integration tests + future fixture-based dev mode.
+    #[allow(dead_code)]
     pub fn with_prs(self, coord: RepoCoordinate, prs: Vec<PullRequest>) -> Self {
         let mut guard = self.inner.lock().unwrap();
         let map = guard.repos.entry(coord).or_default();
@@ -95,6 +97,9 @@ impl MockGhClient {
         self
     }
 
+    /// How many times list_open_prs has been called — used in the
+    /// adaptive-cadence regression test (M1 W2's poller tests).
+    #[allow(dead_code)]
     pub fn call_count(&self) -> u64 {
         self.inner.lock().unwrap().call_count
     }

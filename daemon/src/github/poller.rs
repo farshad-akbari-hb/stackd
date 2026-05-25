@@ -120,6 +120,10 @@ impl PollerHandle {
         Self { pulse, task: Some(task), latest }
     }
 
+    /// Snapshot of the most recently fetched PR table. Consumed by
+    /// the registry's `active_stack()` directly via `self.latest`
+    /// today; the public accessor is kept for tests + future CLI use.
+    #[allow(dead_code)]
     pub async fn snapshot(&self) -> std::collections::HashMap<String, PullRequest> {
         self.latest.lock().await.clone()
     }

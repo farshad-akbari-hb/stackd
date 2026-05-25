@@ -95,6 +95,10 @@ impl MockLabelAdapter {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Seed an existing label for "lock held by someone else"
+    /// scenarios in tests. Used by INV-4 — the runtime never calls
+    /// this.
+    #[allow(dead_code)]
     pub fn preload(&self, repo: &str, pr: u32, label: &str) {
         self.labels
             .lock()

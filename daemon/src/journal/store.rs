@@ -83,6 +83,11 @@ impl Journal {
         Ok(())
     }
 
+    /// Update the lifecycle state of an in-flight op. Used by M3 W10
+    /// reconciliation when a kill-restart finds a row in an
+    /// intermediate state (e.g. 'retargeting') and wants to mark it
+    /// recovered before re-execution.
+    #[allow(dead_code)]
     pub async fn set_op_state(&self, id: &str, state: &str) -> Result<()> {
         let conn = self.conn.lock().await;
         conn.execute(

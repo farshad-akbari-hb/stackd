@@ -34,6 +34,9 @@ pub trait ReviewClient: Send + Sync {
         body: &str,
     ) -> Result<ReviewComment>;
 
+    /// Reply to an existing review thread. Daemon-side is complete;
+    /// the React reply UI is M4 deferral D25 (lands in v1.1).
+    #[allow(dead_code)]
     async fn reply_to_thread(
         &self,
         owner: &str,

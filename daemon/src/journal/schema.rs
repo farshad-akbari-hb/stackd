@@ -4,6 +4,9 @@
 //! schema is small and stable; for v2+ this gets a proper migration
 //! framework.
 
+/// Read at runtime by the migration check that lands with v2 schema
+/// changes. v1 ships with this baked in via CREATE TABLE.
+#[allow(dead_code)]
 pub const SCHEMA_VERSION: i32 = 1;
 
 pub const CREATE_SQL: &str = r#"

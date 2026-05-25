@@ -14,8 +14,14 @@ pub mod client;
 pub mod poller;
 pub mod reviews;
 
-pub use client::{
-    auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient, RepoCoordinate,
-};
-pub use poller::{PollerHandle, Pulse};
+pub use client::{auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient};
+pub use poller::PollerHandle;
 pub use reviews::{MockReviewClient, ReviewClient};
+
+// Forward-looking re-exports for callers outside this crate (CLI in
+// v1.1, third-party integrators). Allowed dead even when the daemon
+// binary itself doesn't reach for them yet.
+#[allow(unused_imports)]
+pub use client::RepoCoordinate;
+#[allow(unused_imports)]
+pub use poller::Pulse;

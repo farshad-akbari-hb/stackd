@@ -17,10 +17,13 @@ pub mod orchestrator;
 mod invariants;
 
 pub use adapter::{CallRecorder, MockGh, MockGs, RealGh, RealGs};
-pub use driver::{merge_stack, recover_in_flight, CancelToken, StackMergeRequest, StackMergeResult};
+pub use driver::{merge_stack, recover_in_flight, CancelToken, StackMergeRequest};
 pub use orchestrator::{run_happy_path, MergeRequest};
 
+// Forward-looking re-exports — consumed by tests + the CLI in v1.1.
 #[allow(unused_imports)]
 pub use adapter::{GhAdapter, GsAdapter, MockCall};
+#[allow(unused_imports)]
+pub use driver::StackMergeResult;
 #[allow(unused_imports)]
 pub use orchestrator::MergeReport;

@@ -40,7 +40,10 @@ pub async fn branch_create(
 }
 
 /// `gs branch track [<name>] [--base <branch>]`. Marks an
-/// existing-but-untracked branch as part of the stack.
+/// existing-but-untracked branch as part of the stack. IPC method
+/// wiring is v1.1 — M5 ships without it (command palette covers the
+/// common cases).
+#[allow(dead_code)]
 pub async fn branch_track(
     repo: &Path,
     name: Option<&str>,
