@@ -205,6 +205,13 @@ async fn merge_start_stack(
 }
 
 #[tauri::command]
+async fn merge_abort(op_id: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state
+        .call("merge.abort", Some(serde_json::json!({ "op_id": op_id })))
+        .await
+}
+
+#[tauri::command]
 async fn pr_diff(
     branch: String,
     against: String,
@@ -323,6 +330,7 @@ pub fn run() {
             restack_continue,
             merge_run_happy_path,
             merge_start_stack,
+            merge_abort,
             pr_diff,
             branch_commits,
             pr_review_threads,

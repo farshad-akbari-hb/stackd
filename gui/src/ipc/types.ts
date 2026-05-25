@@ -82,6 +82,63 @@ export interface RestackResolveResult {
 export interface RestackContinueResult {
   exit_code: number;
   stderr: string;
+  /** Set when `restack.continue` finished the rebase cleanly AND we
+   *  detected a parked stack-merge op for the repo — the daemon
+   *  auto-spawns its resume. The GUI uses this to stay in the merge-
+   *  progress sheet instead of routing back to the standalone restack
+   *  finished UX. */
+  resumed_merge_op?: string | null;
+}
+
+export interface MergeAbortResult {
+  aborted: boolean;
+}
+
+/* ---- Merge event payloads (channel-tagged) ----
+   The daemon publishes a handful of `merge.*` channels; these are the
+   shapes the GUI cares about. Each is what arrives in
+   `DaemonEvent<T>.data` for the matching channel. */
+
+export interface MergeStepEvent {
+  op_id: string;
+  branch?: string;
+  state?: string;
+  phase?: string;
+}
+
+export interface MergeConflictPausedEvent {
+  op_id: string;
+  branch?: string;
+  pr_number?: number;
+  seq?: number;
+  /** Set on republish during multi-file conflict walks. */
+  remaining_unmerged?: number;
+  /** True when the daemon re-emitted this event from recovery, not
+   *  from a fresh pause. UI can use it to mute toast spam. */
+  recovered?: boolean;
+}
+
+export interface MergeResumedEvent {
+  op_id: string;
+}
+
+export interface MergeAbortedEvent {
+  op_id: string;
+}
+
+export interface MergeFailedEvent {
+  op_id: string;
+  branch?: string;
+  error?: string;
+  /** "resume" when the failure happened inside an auto-spawned resume
+   *  (the normal foreground path doesn't carry phase). */
+  phase?: string;
+}
+
+export interface MergeCompletedEvent {
+  op_id?: string;
+  pr?: number;
+  use_mock?: boolean;
 }
 
 /* ---- Merge types (mirrors daemon/src/merge/) ---- */

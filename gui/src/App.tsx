@@ -398,6 +398,7 @@ function App() {
         open={mergeOpen}
         onOpenChange={setMergeOpen}
         useMock={mergeUseMock}
+        onOpenConflicts={() => setScreen("conflict")}
       />
       <MergeConfirmDialog
         open={confirmOpen}

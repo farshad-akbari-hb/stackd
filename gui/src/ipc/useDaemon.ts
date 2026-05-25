@@ -18,6 +18,7 @@ import type {
   DaemonStatus,
   DiffMode,
   FileDiff,
+  MergeAbortResult,
   MergeHappyPathResult,
   MergeHistoryEntry,
   MergeRequest,
@@ -55,6 +56,7 @@ export interface UseDaemonResult {
   restackResolve: (path: string, content: string) => Promise<RestackResolveResult>;
   restackContinue: () => Promise<RestackContinueResult>;
   mergeRunHappyPath: (req: MergeRequest) => Promise<MergeHappyPathResult>;
+  mergeAbort: (opId: string) => Promise<MergeAbortResult>;
   reposList: () => Promise<RepoList>;
   reposAdd: (path: string) => Promise<RepoSummary>;
   reposRemove: (id: string) => Promise<void>;
@@ -164,6 +166,10 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     });
   }, []);
 
+  const mergeAbort = useCallback(async (opId: string) => {
+    return invoke<MergeAbortResult>("merge_abort", { opId });
+  }, []);
+
   const reposList = useCallback(async () => invoke<RepoList>("repos_list"), []);
   const reposAdd = useCallback(
     async (path: string) => invoke<RepoSummary>("repos_add", { path }),
@@ -220,6 +226,7 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     restackResolve,
     restackContinue,
     mergeRunHappyPath,
+    mergeAbort,
     reposList,
     reposAdd,
     reposRemove,

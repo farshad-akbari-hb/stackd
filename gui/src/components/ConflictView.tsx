@@ -30,8 +30,26 @@ const FIXTURE_SOURCES: ThreeWaySources = {
 };
 
 export function ConflictView() {
+  // Track whether a stack-merge op is parked at this conflict. When
+  // set, we show a banner explaining that resolving + continuing here
+  // will resume the parent merge automatically. Cleared on resume /
+  // abort / completion.
+  const [parkedMergeOp, setParkedMergeOp] = useState<string | null>(null);
+
   const onRestackEvent = useCallback((event: DaemonEvent) => {
-    if (event.channel === "restack.state") void refresh();
+    if (event.channel === "restack.state") {
+      void refresh();
+    } else if (event.channel === "merge.conflict_paused") {
+      const d = event.data as { op_id?: string };
+      if (d.op_id) setParkedMergeOp(d.op_id);
+    } else if (
+      event.channel === "merge.resumed" ||
+      event.channel === "merge.aborted" ||
+      event.channel === "merge.completed" ||
+      event.channel === "merge.failed"
+    ) {
+      setParkedMergeOp(null);
+    }
   }, []);
 
   const { restackState, restackResolve, restackContinue, subscribe } = useDaemon({
@@ -60,6 +78,13 @@ export function ConflictView() {
   useEffect(() => {
     void refresh();
     void subscribe("restack.state").catch(() => {});
+    // Watch the merge-side channels too so the banner reflects
+    // whether a stack-merge op is parked at this conflict.
+    void subscribe("merge.conflict_paused").catch(() => {});
+    void subscribe("merge.resumed").catch(() => {});
+    void subscribe("merge.aborted").catch(() => {});
+    void subscribe("merge.completed").catch(() => {});
+    void subscribe("merge.failed").catch(() => {});
   }, [refresh, subscribe]);
 
   const onSave = useCallback(
@@ -139,6 +164,25 @@ export function ConflictView() {
           </div>
         )}
       </header>
+
+      {parkedMergeOp && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-[13px] leading-snug"
+          role="status"
+        >
+          <strong className="font-medium text-foreground">
+            Part of a stack-merge.
+          </strong>{" "}
+          <span className="text-muted-foreground">
+            Resolving the conflicts and clicking{" "}
+            <span className="font-mono text-[12px]">Continue restack</span>{" "}
+            will resume the parent merge automatically. To abandon the
+            whole stack-merge, use{" "}
+            <span className="font-mono text-[12px]">Abort merge</span> in
+            the merge-progress sheet.
+          </span>
+        </div>
+      )}
 
       {error && <p className="text-[13px] text-destructive">{error}</p>}
 
