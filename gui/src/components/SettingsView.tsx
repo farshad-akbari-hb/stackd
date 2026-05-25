@@ -90,6 +90,28 @@ export function SettingsView() {
           </Row>
         </Section>
 
+        <Section title="GitHub">
+          {/* Read-only info row. The daemon picks a token at startup
+              and logs which source it used at INFO level — there's
+              nothing to toggle here, but the info row keeps the
+              precedence rule discoverable so users can isolate the
+              daemon's API quota from their interactive `gh` traffic
+              without spelunking the docs. */}
+          <div className="flex flex-col gap-1.5 px-4 py-3 text-[13px]">
+            <span className="text-foreground">Token source</span>
+            <span className="text-[12px] leading-relaxed text-muted-foreground">
+              The daemon reads{" "}
+              <span className="font-mono text-foreground">STACKD_GITHUB_TOKEN</span>{" "}
+              first, falling back to{" "}
+              <span className="font-mono text-foreground">gh auth token</span>.
+              Set the env var to a separate PAT so stackd's GitHub API
+              quota stays isolated from your terminal{" "}
+              <span className="font-mono">gh</span> usage — useful when
+              merging or running heavy review traffic.
+            </span>
+          </div>
+        </Section>
+
         <Section title="Danger zone">
           <label className="flex cursor-pointer items-start gap-3 px-4 py-3 text-[13px]">
             <input

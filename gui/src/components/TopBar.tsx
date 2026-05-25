@@ -25,9 +25,14 @@ interface TopBarProps {
   /** Pass to surface the sidebar-collapse toggle. Undefined hides it
    *  (used by the onboarding screen where no sidebar exists). */
   sidebarCollapsed?: boolean;
+  /** Rendered just before the Search button. App.tsx puts the
+   *  RateLimitChip here; other contexts (e.g. onboarding) leave it
+   *  empty. Kept as a slot so the TopBar stays ignorant of which
+   *  indicators are mounted. */
+  rightSlot?: React.ReactNode;
 }
 
-export function TopBar({ sidebarCollapsed }: TopBarProps = {}) {
+export function TopBar({ sidebarCollapsed, rightSlot }: TopBarProps = {}) {
   const showToggle = sidebarCollapsed !== undefined;
   return (
     <header className="flex h-12 items-center gap-2 border-b border-border-soft bg-background px-3">
@@ -54,6 +59,8 @@ export function TopBar({ sidebarCollapsed }: TopBarProps = {}) {
       </div>
 
       <div className="flex-1" />
+
+      {rightSlot}
 
       <Button
         size="sm"

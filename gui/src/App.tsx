@@ -36,10 +36,12 @@ import { MergeProgress } from "@/components/MergeProgress";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { PipelineTimeline } from "@/components/PipelineTimeline";
 import { PrDetail } from "@/components/PrDetail";
+import { RateLimitChip } from "@/components/RateLimitChip";
 import { SettingsView } from "@/components/SettingsView";
 import { SidebarShell, type Screen } from "@/components/SidebarShell";
 import { TopBar } from "@/components/TopBar";
 import { PipelineButton } from "@/components/PipelineButton";
+import { useRateLimit } from "@/hooks/useRateLimit";
 import { useSettings, type MergeStrategy } from "@/hooks/useSettings";
 import {
   useDaemon,
@@ -122,15 +124,24 @@ function App() {
     return window.localStorage.getItem("stackd:onboarding-dismissed") === "1";
   });
 
-  const onEvent = useCallback((event: DaemonEvent) => {
-    if (
-      event.channel === "stack.updated" ||
-      event.channel === "repos.updated" ||
-      event.channel === "prs.updated"
-    ) {
-      void refreshStack();
-    }
-  }, []);
+  const { report: rateLimit, ingest: ingestRateLimit } = useRateLimit();
+
+  const onEvent = useCallback(
+    (event: DaemonEvent) => {
+      if (
+        event.channel === "stack.updated" ||
+        event.channel === "repos.updated" ||
+        event.channel === "prs.updated"
+      ) {
+        void refreshStack();
+        return;
+      }
+      if (event.channel === "rate_limit.updated") {
+        ingestRateLimit(event.data);
+      }
+    },
+    [ingestRateLimit],
+  );
 
   const { status, stackGet, subscribe, reposAdd } = useDaemon({ onEvent });
 
@@ -153,6 +164,7 @@ function App() {
     void subscribe("stack.updated").catch(() => {});
     void subscribe("repos.updated").catch(() => {});
     void subscribe("prs.updated").catch(() => {});
+    void subscribe("rate_limit.updated").catch(() => {});
   }, [status, refreshStack, subscribe]);
 
   const onAddRepo = useCallback(
@@ -304,7 +316,10 @@ function App() {
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
-      <TopBar sidebarCollapsed={sidebarCollapsed} />
+      <TopBar
+        sidebarCollapsed={sidebarCollapsed}
+        rightSlot={<RateLimitChip report={rateLimit} />}
+      />
       <ResizablePanelGroup
         orientation="horizontal"
         defaultLayout={initialLayout.current}
