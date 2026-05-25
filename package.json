@@ -1,7 +1,7 @@
 {
   "name": "stackd",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Desktop GUI for git-spice stacked-PR workflow.",
   "scripts": {
     "dev": "pnpm -F gui tauri dev",

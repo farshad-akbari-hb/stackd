@@ -24,6 +24,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
 import { MergeProgress } from "@/components/MergeProgress";
+import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { PrDetail } from "@/components/PrDetail";
 import { RepoPicker } from "@/components/RepoPicker";
 import { RepoSidebar } from "@/components/RepoSidebar";
@@ -36,7 +37,7 @@ import {
   type Stack,
 } from "@/ipc";
 
-const APP_VERSION = "v0.9.0 · M5";
+const APP_VERSION = "v1.0.0";
 
 interface PingState {
   result: PingResult;
@@ -50,6 +51,10 @@ function App() {
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("stackd:onboarding-dismissed") === "1";
+  });
 
   const onEvent = useCallback((event: DaemonEvent) => {
     if (
@@ -122,6 +127,22 @@ function App() {
       setMerging(false);
     }
   }, [stack]);
+
+  const showOnboarding = !onboardingDismissed && status === "connected" && !stack;
+
+  const dismissOnboarding = useCallback(() => {
+    setOnboardingDismissed(true);
+    window.localStorage.setItem("stackd:onboarding-dismissed", "1");
+  }, []);
+
+  if (showOnboarding) {
+    return (
+      <div className="flex h-screen flex-col bg-background text-foreground">
+        <TopBar status={status} version={APP_VERSION} />
+        <OnboardingScreen onAddRepo={onAddRepo} onDismiss={dismissOnboarding} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
