@@ -1,50 +1,47 @@
 /**
- * TopBar — title + status badge + theme toggle + settings button.
+ * TopBar — Pipeline design.
  *
- * Layout-stable, lives above the two-column body. Owns the Settings
- * dialog state.
+ * Logo + "Stackd" wordmark on the left; flex spacer; Search/⌘K button
+ * on the right. The previous status badge moved to the sidebar's user
+ * pill (matching the design); theme + Settings moved to the Settings
+ * screen reachable from the sidebar Views nav.
+ *
+ * The Search button dispatches a window CustomEvent that CommandPalette
+ * listens for. That avoids lifting the palette's open-state up through
+ * App.tsx — same pattern shadcn's open-via-keyboard already uses.
  */
 
-import { useState } from "react";
-
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { PipeLogo } from "@/components/PipeLogo";
 
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { useTheme } from "@/hooks/useTheme";
-import type { DaemonStatus } from "@/ipc";
+const OPEN_PALETTE_EVENT = "stackd:open-palette";
 
-interface TopBarProps {
-  status: DaemonStatus;
-  version: string;
-}
-
-export function TopBar({ status, version }: TopBarProps) {
-  const { theme, cycle } = useTheme();
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
+export function TopBar() {
   return (
-    <header className="flex h-14 items-center gap-3 border-b border-border bg-background px-4">
-      <h1 className="text-base font-semibold tracking-tight">stackd</h1>
-      <Badge variant="secondary">{version}</Badge>
-      <StatusBadge status={status} />
-      <div className="ml-auto flex items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={cycle} aria-label="Cycle theme">
-          {theme === "dark" ? "🌙" : theme === "light" ? "☀️" : "🌗"}
-        </Button>
-        <Separator orientation="vertical" className="h-6" />
-        <Button size="sm" variant="ghost" onClick={() => setSettingsOpen(true)}>
-          Settings
-        </Button>
+    <header className="flex h-12 items-center gap-3 border-b border-border-soft bg-background px-5">
+      <div className="flex items-center gap-2.5 text-foreground">
+        {/* `text-primary` resolves to the accent (Pipeline maps primary→brand) */}
+        <span className="text-primary">
+          <PipeLogo color="currentColor" />
+        </span>
+        <span className="text-[15px] font-semibold tracking-[-0.01em]">Stackd</span>
       </div>
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+
+      <div className="flex-1" />
+
+      <Button
+        size="sm"
+        variant="outline"
+        className="gap-2 border-border-soft bg-secondary text-muted-foreground"
+        onClick={() =>
+          window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))
+        }
+      >
+        Search
+        <span className="font-mono text-[10px] text-ink-faint">⌘K</span>
+      </Button>
     </header>
   );
 }
 
-function StatusBadge({ status }: { status: DaemonStatus }) {
-  if (status === "connected") return <Badge>connected</Badge>;
-  if (status === "connecting") return <Badge variant="secondary">connecting…</Badge>;
-  return <Badge variant="destructive">disconnected</Badge>;
-}
+export { OPEN_PALETTE_EVENT };

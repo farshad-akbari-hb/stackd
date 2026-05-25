@@ -6,7 +6,7 @@
  * on update, broadcast to any other hook instances in the same window
  * via a CustomEvent.
  *
- * SettingsDialog edits these; App + ConflictView etc. read them.
+ * SettingsView (Settings screen) edits these; App + ConflictView etc. read them.
  */
 
 import { useCallback, useEffect, useState } from "react";

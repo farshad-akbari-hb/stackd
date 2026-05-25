@@ -1,58 +1,50 @@
 /**
- * App shell — M1 W3 polish.
+ * App shell — Pipeline redesign.
  *
  * Layout:
  *   ┌────────────────────────────────────────────────────────┐
- *   │ TopBar (title, version, status, theme, settings)       │
+ *   │ TopBar (Stackd · Search/⌘K)                            │
  *   ├──────────────┬─────────────────────────────────────────┤
- *   │ RepoSidebar  │ MainPane (active repo's stack + tools)  │
- *   │ + RepoPicker │                                          │
+ *   │ SidebarShell │ active screen (stack / review / …)      │
+ *   │  Repository  │                                          │
+ *   │  Views nav   │                                          │
+ *   │  User pill   │                                          │
  *   └──────────────┴─────────────────────────────────────────┘
  *
- * The spike demos (Ping, Tick, ConflictView, MergeBottomPr) are
- * kept under a "Spike tools" collapsible at the bottom of the main
- * pane — useful for regression-checking M0 functionality while M2+
- * builds out.
+ * Screens are picked from the sidebar. The Stack screen is the
+ * default — it owns the Pipeline timeline + branch detail panel
+ * (built in phase 3). Settings is a top-level screen, replacing the
+ * old modal. The M0 spike strip is gone — `gs branch create` test
+ * fixtures are the new regression path.
  */
 
 import { useCallback, useEffect, useState } from "react";
-
-import { Button } from "@/components/ui/button";
 import { invoke } from "@tauri-apps/api/core";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
-import { MergeBottomPr } from "@/components/MergeBottomPr";
 import { MergeConfirmDialog, type MergeTarget } from "@/components/MergeConfirmDialog";
 import { MergeProgress } from "@/components/MergeProgress";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { PrDetail } from "@/components/PrDetail";
-import { RepoPicker } from "@/components/RepoPicker";
-import { RepoSidebar } from "@/components/RepoSidebar";
+import { SettingsView } from "@/components/SettingsView";
+import { SidebarShell, type Screen } from "@/components/SidebarShell";
 import { StackTree } from "@/components/StackTree";
 import { TopBar } from "@/components/TopBar";
-import { useSettings } from "@/hooks/useSettings";
+import { Button } from "@/components/ui/button";
+import { useSettings, type MergeStrategy } from "@/hooks/useSettings";
 import {
   useDaemon,
   type DaemonEvent,
-  type PingResult,
   type Stack,
 } from "@/ipc";
-import type { MergeStrategy } from "@/hooks/useSettings";
-
-const APP_VERSION = "v1.0.0";
-
-interface PingState {
-  result: PingResult;
-  rttMs: number;
-}
 
 function App() {
   const [stack, setStack] = useState<Stack | null>(null);
   const [stackError, setStackError] = useState<string | null>(null);
   const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [spikeOpen, setSpikeOpen] = useState(false);
+  const [screen, setScreen] = useState<Screen>("stack");
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [merging, setMerging] = useState(false);
@@ -117,16 +109,10 @@ function App() {
       for (const child of b.children) visit(child);
     };
     const trunk = stack.branches.find((b) => b.name === stack.trunk);
-    if (trunk) {
-      for (const c of trunk.children) visit(c);
-    }
+    if (trunk) for (const c of trunk.children) visit(c);
     return ordered;
   }, [stack]);
 
-  /** Actually fire the IPC. Used by both the mock-mode immediate path
-   *  and the real-mode "Confirm" callback in MergeConfirmDialog. Strategy
-   *  is passed in (not read from settings) so the confirm dialog can
-   *  override the global default per run. */
   const runMerge = useCallback(
     async (
       targets: MergeTarget[],
@@ -160,28 +146,31 @@ function App() {
       return;
     }
     if (settings.enableRealMerges) {
-      // Real mode: stage the targets, open the confirm dialog. The
-      // dialog returns the final (subset, strategy) on confirm.
       setPendingTargets(targets);
       setConfirmOpen(true);
     } else {
-      // Mock mode: skip the dialog. The recording mock makes this
-      // safe to do without a guard. Use the global default strategy.
       void runMerge(targets, true, settings.mergeStrategy);
     }
   }, [buildMergeTargets, settings.enableRealMerges, settings.mergeStrategy, runMerge]);
 
   const showOnboarding = !onboardingDismissed && status === "connected" && !stack;
-
   const dismissOnboarding = useCallback(() => {
     setOnboardingDismissed(true);
     window.localStorage.setItem("stackd:onboarding-dismissed", "1");
   }, []);
 
+  // Auto-flip selected branch to the stack's tip when the stack lands.
+  useEffect(() => {
+    if (!selectedBranch && stack) {
+      const nonTrunk = stack.branches.find((b) => b.name !== stack.trunk);
+      if (nonTrunk) setSelectedBranch(nonTrunk.name);
+    }
+  }, [stack, selectedBranch]);
+
   if (showOnboarding) {
     return (
       <div className="flex h-screen flex-col bg-background text-foreground">
-        <TopBar status={status} version={APP_VERSION} />
+        <TopBar />
         <OnboardingScreen onAddRepo={onAddRepo} onDismiss={dismissOnboarding} />
       </div>
     );
@@ -189,99 +178,227 @@ function App() {
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
-      <TopBar status={status} version={APP_VERSION} />
-      <div className="grid flex-1 grid-cols-[18rem_1fr] overflow-hidden">
-        <aside className="flex flex-col gap-3 overflow-y-auto border-r border-border p-3">
-          <section className="flex flex-col gap-2">
-            <h2 className="text-xs font-semibold uppercase text-muted-foreground">
-              Repositories
-            </h2>
-            <RepoSidebar />
-          </section>
-          <RepoPicker onSelect={onAddRepo} disabled={status !== "connected"} />
-        </aside>
+      <TopBar />
+      <div className="grid flex-1 grid-cols-[208px_1fr] overflow-hidden">
+        <SidebarShell
+          screen={screen}
+          onScreen={setScreen}
+          onAddRepo={onAddRepo}
+          status={status}
+        />
 
-        <main className="flex flex-col gap-6 overflow-y-auto p-6">
-          <Card
-            title="Stack"
-            subtitle={stackSubtitle(stack, lastRefreshAt)}
-            action={
-              stack && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={refreshStack}
-                  disabled={refreshing || status !== "connected"}
-                  title="Force re-fetch from daemon (also bumps the GitHub poller cadence to 15s)"
-                >
-                  {refreshing ? "Refreshing…" : "Refresh"}
-                </Button>
-              )
-            }
-          >
-            {stackError ? (
-              <p className="text-sm text-destructive">{stackError}</p>
-            ) : stack ? (
-              <div className="flex flex-col gap-3">
-                <StackTree
-                  stack={stack}
-                  selectedBranch={selectedBranch}
-                  onSelectBranch={setSelectedBranch}
-                />
-                <Button
-                  onClick={onMergeStack}
-                  disabled={merging}
-                  size="sm"
-                  variant={settings.enableRealMerges ? "destructive" : "default"}
-                >
-                  {merging
-                    ? "Merging…"
-                    : settings.enableRealMerges
-                      ? "Merge stack (REAL — confirm next)"
-                      : "Merge stack (mock mode)"}
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No active repo yet. Add one in the sidebar.
-              </p>
-            )}
-          </Card>
-          <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
-          <MergeConfirmDialog
-            open={confirmOpen}
-            onOpenChange={setConfirmOpen}
-            targets={pendingTargets}
-            trunk={stack?.trunk ?? "main"}
-            defaultStrategy={settings.mergeStrategy}
-            onConfirm={(subset, strategy) => runMerge(subset, false, strategy)}
-          />
-          <CommandPalette stack={stack} onSelectBranch={setSelectedBranch} />
-
-          {stack && selectedBranch && (
-            <div className="min-h-[60vh]">
-              {(() => {
-                const b = stack.branches.find((x) => x.name === selectedBranch);
-                return b ? <PrDetail stack={stack} branch={b} /> : null;
-              })()}
+        <main className="overflow-hidden">
+          {screen === "stack" && (
+            <StackScreen
+              stack={stack}
+              stackError={stackError}
+              lastRefreshAt={lastRefreshAt}
+              refreshing={refreshing}
+              connected={status === "connected"}
+              merging={merging}
+              realMerges={settings.enableRealMerges}
+              selectedBranch={selectedBranch}
+              onSelectBranch={setSelectedBranch}
+              onRefresh={refreshStack}
+              onMergeStack={onMergeStack}
+              onOpenReview={() => setScreen("review")}
+            />
+          )}
+          {screen === "review" && (
+            <ReviewScreen
+              stack={stack}
+              selectedBranch={selectedBranch}
+              onPickBranch={() => setScreen("stack")}
+            />
+          )}
+          {screen === "history" && <HistoryPlaceholder />}
+          {screen === "conflict" && (
+            <div className="h-full overflow-y-auto p-7">
+              <ConflictView />
             </div>
           )}
-
-          <SpikeSection open={spikeOpen} onToggle={() => setSpikeOpen(!spikeOpen)} />
+          {screen === "settings" && <SettingsView />}
+          {screen === "empty" && (
+            <OnboardingScreen
+              onAddRepo={onAddRepo}
+              onDismiss={dismissOnboarding}
+            />
+          )}
         </main>
+      </div>
+
+      <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
+      <MergeConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        targets={pendingTargets}
+        trunk={stack?.trunk ?? "main"}
+        defaultStrategy={settings.mergeStrategy}
+        onConfirm={(subset, strategy) => runMerge(subset, false, strategy)}
+      />
+      <CommandPalette stack={stack} onSelectBranch={setSelectedBranch} />
+    </div>
+  );
+}
+
+/* ─── Stack screen ─────────────────────────────────────────
+ * Phase 2 keeps the existing StackTree as a placeholder; phase 3
+ * replaces it with the horizontal Pipeline timeline + BranchDetail. */
+function StackScreen({
+  stack,
+  stackError,
+  lastRefreshAt,
+  refreshing,
+  connected,
+  merging,
+  realMerges,
+  selectedBranch,
+  onSelectBranch,
+  onRefresh,
+  onMergeStack,
+}: {
+  stack: Stack | null;
+  stackError: string | null;
+  lastRefreshAt: number | null;
+  refreshing: boolean;
+  connected: boolean;
+  merging: boolean;
+  realMerges: boolean;
+  selectedBranch: string | null;
+  onSelectBranch: (name: string) => void;
+  onRefresh: () => void;
+  onMergeStack: () => void;
+  onOpenReview: () => void;
+}) {
+  return (
+    <div className="flex h-full flex-col overflow-y-auto">
+      {/* Title row */}
+      <div className="flex items-end justify-between gap-4 px-8 pt-6 pb-2">
+        <div>
+          <div className="font-mono text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
+            {stack
+              ? `${stack.branches.filter((b) => b.name !== stack.trunk).length} branches · trunk ${stack.trunk}`
+              : "no stack yet"}
+            {lastRefreshAt && (
+              <> · refreshed {formatRelative(lastRefreshAt)}</>
+            )}
+          </div>
+          <h1 className="mt-1.5 text-[36px] leading-[1.1] text-foreground">
+            {stack ? humanizeStackTitle(stack) : "No stack selected"}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onRefresh}
+            disabled={refreshing || !connected}
+          >
+            {refreshing ? "Syncing…" : "Sync"}
+          </Button>
+          {stack && (
+            <Button
+              size="sm"
+              onClick={onMergeStack}
+              disabled={merging}
+              title={
+                realMerges
+                  ? "Real merges enabled. A confirmation dialog will appear."
+                  : "Mock mode — no GitHub calls. Toggle in Settings to merge for real."
+              }
+            >
+              {merging ? "Merging…" : "Merge stack"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Body — phase 3 swaps this for PipelineTimeline + BranchDetail. */}
+      <div className="px-8 pb-8">
+        {stackError ? (
+          <p className="text-sm text-destructive">{stackError}</p>
+        ) : stack ? (
+          <div className="rounded-lg border border-border bg-card p-5">
+            <StackTree
+              stack={stack}
+              selectedBranch={selectedBranch}
+              onSelectBranch={onSelectBranch}
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No active repo yet. Add one in the sidebar.
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
-function stackSubtitle(stack: Stack | null, lastRefreshAt: number | null): string {
-  if (!stack) return "no stack yet";
-  const base = `${stack.branches.length} branches · trunk ${stack.trunk}`;
-  if (lastRefreshAt === null) return base;
-  return `${base} · refreshed ${formatRelative(lastRefreshAt)}`;
+/* ─── Review screen ─────────────────────────────────────────
+ * Wraps PrDetail. Empty-states when no branch is selected. */
+function ReviewScreen({
+  stack,
+  selectedBranch,
+  onPickBranch,
+}: {
+  stack: Stack | null;
+  selectedBranch: string | null;
+  onPickBranch: () => void;
+}) {
+  const branch = stack?.branches.find((b) => b.name === selectedBranch);
+  if (!stack || !branch) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+        <h2 className="text-2xl text-foreground">Select a branch.</h2>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Pick a branch from the Stack screen to review its files,
+          conversation, and CI checks here.
+        </p>
+        <Button size="sm" variant="outline" onClick={onPickBranch}>
+          Open Stack
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto p-7">
+      <PrDetail stack={stack} branch={branch} />
+    </div>
+  );
 }
 
-/** "just now" / "12s ago" / "3m ago" — keeps the subtitle compact. */
+function HistoryPlaceholder() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+      <h2 className="text-2xl text-foreground">History</h2>
+      <p className="max-w-md text-sm text-muted-foreground">
+        Dedicated history view arrives in the next phase of the redesign.
+      </p>
+    </div>
+  );
+}
+
+/** Heuristic: take the longest common prefix of the non-trunk branch
+ *  names, drop trailing punctuation. Falls back to repo identity if
+ *  nothing's shared. Decorative — the data is in the overline. */
+function humanizeStackTitle(stack: Stack): string {
+  const names = stack.branches
+    .filter((b) => b.name !== stack.trunk)
+    .map((b) => b.name.replace(/^feat\//, "").replace(/^fix\//, ""));
+  if (names.length === 0) return stack.trunk;
+  if (names.length === 1) return names[0];
+  // longest common prefix
+  let i = 0;
+  while (i < names[0].length && names.every((n) => n[i] === names[0][i])) i++;
+  const prefix = names[0]
+    .slice(0, i)
+    .replace(/[-_/]+$/, "")
+    .trim();
+  return prefix || names[0];
+}
+
+/** "just now" / "12s ago" / "3m ago" — keeps the overline compact. */
 function formatRelative(t: number): string {
   const dSec = Math.max(0, Math.round((Date.now() - t) / 1000));
   if (dSec < 5) return "just now";
@@ -289,91 +406,6 @@ function formatRelative(t: number): string {
   const dMin = Math.round(dSec / 60);
   if (dMin < 60) return `${dMin}m ago`;
   return `${Math.round(dMin / 60)}h ago`;
-}
-
-interface CardProps {
-  title: string;
-  subtitle?: string;
-  /** Optional right-aligned controls shown in the header row. */
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}
-
-function Card({ title, subtitle, action, children }: CardProps) {
-  return (
-    <article className="flex flex-col gap-3 rounded-lg border border-border bg-card p-5">
-      <header className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-medium">{title}</h2>
-          {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
-        </div>
-        {action}
-      </header>
-      {children}
-    </article>
-  );
-}
-
-function SpikeSection({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <section className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
-      <header className="flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-medium">M0 spike tools</h2>
-          <p className="text-xs text-muted-foreground">
-            Regression-only — Ping, test_tick, ConflictView, MergeBottomPr.
-          </p>
-        </div>
-        <Button size="sm" variant="ghost" onClick={onToggle}>
-          {open ? "Hide" : "Show"}
-        </Button>
-      </header>
-      {open && (
-        <div className="flex flex-col gap-6">
-          <SpikePing />
-          <Card title="Restack conflict" subtitle="From M0 Day 4">
-            <ConflictView />
-          </Card>
-          <Card title="Merge bottom PR" subtitle="From M0 Day 5 (mock-mode default)">
-            <MergeBottomPr />
-          </Card>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function SpikePing() {
-  const { ping, status } = useDaemon();
-  const [last, setLast] = useState<PingState | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  return (
-    <Card title="Daemon ping" subtitle="Round-trip + version (M0 Day 1)">
-      <div className="flex items-center justify-between gap-4">
-        <Button
-          size="sm"
-          disabled={status !== "connected"}
-          onClick={async () => {
-            try {
-              setErr(null);
-              setLast(await ping());
-            } catch (e) {
-              setErr(String(e));
-            }
-          }}
-        >
-          Send ping
-        </Button>
-        {err && <span className="text-xs text-destructive">{err}</span>}
-        {last && (
-          <span className="font-mono text-xs">
-            {last.rttMs.toFixed(2)}ms · daemon {last.result.daemon_version}
-          </span>
-        )}
-      </div>
-    </Card>
-  );
 }
 
 export default App;

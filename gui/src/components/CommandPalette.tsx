@@ -35,15 +35,22 @@ export function CommandPalette({ stack, onSelectBranch }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
       if (meta && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((v) => !v);
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    // TopBar's Search button dispatches this event so we don't have to
+    // lift `open` up into App.tsx just to support a click trigger.
+    const onOpenEvent = () => setOpen(true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("stackd:open-palette", onOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("stackd:open-palette", onOpenEvent);
+    };
   }, []);
 
   const run = useCallback(

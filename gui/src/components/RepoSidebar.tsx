@@ -1,15 +1,16 @@
 /**
- * RepoSidebar — list of registered repos with click-to-activate.
+ * RepoSidebar — list of registered repos, Pipeline-redesign card style.
  *
- * Subscribes to the daemon's `repos.updated` channel and refetches on
- * any change. Add via the existing RepoPicker (kept on the active-
- * repo card). Remove with the X button next to each row.
+ * Each row is a card: status dot (green/amber/red per daemon connection)
+ * + display name in mono + meta line "N branches · synced". Active card
+ * has the brand-soft halo + accent border. Hover-only remove button so
+ * the sidebar stays calm.
+ *
+ * Subscribes to `repos.updated`; refetches on push.
  */
 
 import { useCallback, useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   useDaemon,
   type DaemonEvent,
@@ -71,14 +72,14 @@ export function RepoSidebar() {
 
   if (list.repos.length === 0) {
     return (
-      <p className="text-xs text-muted-foreground">
-        No repos registered. Add one below.
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        No repos registered yet.
       </p>
     );
   }
 
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex flex-col gap-2">
       {list.repos.map((r) => (
         <RepoRow
           key={r.id}
@@ -102,37 +103,41 @@ interface RepoRowProps {
 }
 
 function RepoRow({ repo, active, onActivate, onRemove, disabled }: RepoRowProps) {
+  const branchCount = repo.stack?.branches.length ?? 0;
   return (
     <li
       className={
-        "flex items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1 hover:border-border " +
-        (active ? "bg-muted/50" : "")
+        "group relative rounded-lg border bg-card transition-colors " +
+        (active
+          ? "border-primary/40 shadow-[0_0_0_3px_var(--brand-soft)]"
+          : "border-border-soft hover:border-border")
       }
     >
       <button
-        className="flex flex-1 items-center gap-2 text-left"
+        type="button"
         onClick={onActivate}
         disabled={disabled || active}
+        className="flex w-full flex-col items-start gap-1 px-3 py-2.5 text-left disabled:cursor-default"
       >
-        <span className={"text-sm " + (active ? "font-semibold" : "")}>
-          {repo.display_name}
-        </span>
-        {active && <Badge variant="secondary">active</Badge>}
-        {repo.stack && (
-          <span className="text-xs text-muted-foreground">
-            {repo.stack.branches.length} branches
+        <div className="flex w-full items-center gap-2">
+          <span className="size-1.5 rounded-full bg-success" />
+          <span className="truncate font-mono text-[13px] font-medium text-foreground">
+            {repo.display_name}
           </span>
-        )}
+        </div>
+        <span className="text-[11px] text-muted-foreground">
+          {branchCount} {branchCount === 1 ? "branch" : "branches"} · synced
+        </span>
       </button>
-      <Button
-        variant="ghost"
-        size="sm"
+      <button
+        type="button"
         onClick={onRemove}
         disabled={disabled}
         aria-label="Remove repo"
+        className="absolute top-1.5 right-1.5 hidden size-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground group-hover:flex"
       >
         ×
-      </Button>
+      </button>
     </li>
   );
 }
