@@ -15,6 +15,7 @@ use tokio::time::interval;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 mod app;
+mod branches;
 mod diff;
 mod github;
 mod ipc;

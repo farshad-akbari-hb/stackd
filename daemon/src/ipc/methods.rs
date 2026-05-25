@@ -14,13 +14,15 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, MergeRunHappyPathParams, MergeStartStackParams, Notification, PingResult,
-    PrDiffParams, PrPostCommentParams, PrReviewThreadsParams, PrSubmitReviewParams, ReposAddParams,
-    ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
-    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
-    SubscribeResult,
+    BranchCheckoutParams, BranchCreateParams, BranchOpResultJson, BranchSubmitParams,
+    BranchUpDownParams, EventNotification, MergeRunHappyPathParams, MergeStartStackParams,
+    Notification, PingResult, PrDiffParams, PrPostCommentParams, PrReviewThreadsParams,
+    PrSubmitReviewParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams,
+    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult,
+    RestackStartParams, RpcError, SubscribeParams, SubscribeResult,
 };
 use crate::app::AppState;
+use crate::branches::{self, BranchOpResult, RestackScope};
 use crate::diff;
 use crate::merge;
 use crate::restack;
@@ -67,6 +69,13 @@ pub async fn dispatch(
         "pr.review_threads" => handle_pr_review_threads(params, ctx).await,
         "pr.post_comment" => handle_pr_post_comment(params, ctx).await,
         "pr.submit_review" => handle_pr_submit_review(params, ctx).await,
+        "branch.create" => handle_branch_create(params, ctx).await,
+        "branch.checkout" => handle_branch_checkout(params, ctx).await,
+        "branch.up" => handle_branch_up(params, ctx).await,
+        "branch.down" => handle_branch_down(params, ctx).await,
+        "branch.submit" => handle_branch_submit(params, ctx).await,
+        "stack.submit" => handle_stack_submit(ctx).await,
+        "restack.start" => handle_restack_start(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -486,6 +495,124 @@ async fn handle_pr_submit_review(
         data: serde_json::json!({ "pr": p.pr_number, "event": p.event }),
     });
     Ok(serde_json::json!({}))
+}
+
+fn to_result_json(r: BranchOpResult) -> BranchOpResultJson {
+    BranchOpResultJson { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
+}
+
+async fn active_repo(ctx: &Arc<MethodCtx>) -> Result<std::path::PathBuf, RpcError> {
+    ctx.app
+        .repos
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo"))
+}
+
+async fn handle_branch_create(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: BranchCreateParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("branch.create params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let r = branches::branch_create(&repo, &p.name, p.target.as_deref(), p.message.as_deref())
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_branch_checkout(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: BranchCheckoutParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("branch.checkout params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let r = branches::branch_checkout(&repo, &p.name)
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_branch_up(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: BranchUpDownParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("branch.up params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let r = branches::up(&repo, p.count)
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_branch_down(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: BranchUpDownParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("branch.down params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let r = branches::down(&repo, p.count)
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_branch_submit(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: BranchSubmitParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("branch.submit params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let r = branches::branch_submit(&repo, p.name.as_deref())
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_stack_submit(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
+    let repo = active_repo(&ctx).await?;
+    let r = branches::stack_submit(&repo)
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+    serde_json::to_value(to_result_json(r)).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_restack_start(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: RestackStartParams = serde_json::from_value(params.unwrap_or_default())
+        .map_err(|e| RpcError::invalid_params(format!("restack.start params: {e}")))?;
+    let repo = active_repo(&ctx).await?;
+    let scope = match p.scope.as_str() {
+        "branch" => RestackScope::Branch(
+            p.name
+                .ok_or_else(|| RpcError::invalid_params("branch scope needs a name"))?,
+        ),
+        "stack" => RestackScope::Stack,
+        other => return Err(RpcError::invalid_params(format!("unknown scope: {other}"))),
+    };
+    // restack may exit non-zero on conflict — that's expected. Surface
+    // the captured stderr so the UI can show the conflict count.
+    let r = branches::restack(&repo, scope).await;
+    let resp = match r {
+        Ok(r) => to_result_json(r),
+        Err(err) => BranchOpResultJson {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: err.to_string(),
+        },
+    };
+    ctx.events().publish(Event {
+        channel: "restack.state".into(),
+        data: serde_json::json!({ "exit_code": resp.exit_code }),
+    });
+    serde_json::to_value(resp).map_err(|e| RpcError::internal(e.to_string()))
 }
 
 async fn handle_pr_diff(

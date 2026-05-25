@@ -97,6 +97,46 @@ async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, Strin
 }
 
 #[tauri::command]
+async fn branch_create(
+    name: String,
+    target: Option<String>,
+    message: Option<String>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({ "name": name, "target": target, "message": message });
+    state.call("branch.create", Some(params)).await
+}
+
+#[tauri::command]
+async fn branch_checkout(name: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("branch.checkout", Some(serde_json::json!({ "name": name }))).await
+}
+
+#[tauri::command]
+async fn branch_submit(
+    name: Option<String>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    state.call("branch.submit", Some(serde_json::json!({ "name": name }))).await
+}
+
+#[tauri::command]
+async fn stack_submit(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("stack.submit", None).await
+}
+
+#[tauri::command]
+async fn restack_start(
+    scope: String,
+    name: Option<String>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    state
+        .call("restack.start", Some(serde_json::json!({ "scope": scope, "name": name })))
+        .await
+}
+
+#[tauri::command]
 async fn pr_review_threads(
     owner: String,
     repo: String,
@@ -243,7 +283,12 @@ pub fn run() {
             pr_diff,
             pr_review_threads,
             pr_post_comment,
-            pr_submit_review
+            pr_submit_review,
+            branch_create,
+            branch_checkout,
+            branch_submit,
+            stack_submit,
+            restack_start
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

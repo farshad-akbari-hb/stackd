@@ -20,6 +20,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { invoke } from "@tauri-apps/api/core";
 
+import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
 import { MergeProgress } from "@/components/MergeProgress";
@@ -35,7 +36,7 @@ import {
   type Stack,
 } from "@/ipc";
 
-const APP_VERSION = "v0.7.0 · M4";
+const APP_VERSION = "v0.9.0 · M5";
 
 interface PingState {
   result: PingResult;
@@ -158,6 +159,7 @@ function App() {
             )}
           </Card>
           <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
+          <CommandPalette stack={stack} onSelectBranch={setSelectedBranch} />
 
           {stack && selectedBranch && (
             <div className="min-h-[60vh]">
