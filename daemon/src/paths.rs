@@ -33,13 +33,18 @@ pub fn socket_path() -> Result<PathBuf> {
 }
 
 /// Directory the daemon writes logs into. Caller `create_dir_all`s.
-///
-/// Wired up to the tracing subscriber in M1 Week 1 — leaving the
-/// helper here so daemon code already paths through it.
-#[allow(dead_code)]
 pub fn log_dir() -> Result<PathBuf> {
     if let Ok(override_path) = std::env::var("STACKD_LOG_DIR") {
         return Ok(PathBuf::from(override_path));
     }
     Ok(project_dirs()?.data_local_dir().join("logs"))
+}
+
+/// Top-level daemon data dir. Used for repos.json, future SQLite
+/// journal, etc.
+pub fn data_dir() -> Result<PathBuf> {
+    if let Ok(override_path) = std::env::var("STACKD_DATA_DIR") {
+        return Ok(PathBuf::from(override_path));
+    }
+    Ok(project_dirs()?.data_local_dir().to_path_buf())
 }

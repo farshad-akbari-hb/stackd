@@ -19,6 +19,8 @@ import type {
   MergeHappyPathResult,
   MergeRequest,
   PingResult,
+  RepoList,
+  RepoSummary,
   ReposSetResult,
   RestackContinueResult,
   RestackResolveResult,
@@ -49,6 +51,10 @@ export interface UseDaemonResult {
   restackResolve: (path: string, content: string) => Promise<RestackResolveResult>;
   restackContinue: () => Promise<RestackContinueResult>;
   mergeRunHappyPath: (req: MergeRequest) => Promise<MergeHappyPathResult>;
+  reposList: () => Promise<RepoList>;
+  reposAdd: (path: string) => Promise<RepoSummary>;
+  reposRemove: (id: string) => Promise<void>;
+  reposSetActive: (id: string) => Promise<void>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -130,6 +136,24 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     });
   }, []);
 
+  const reposList = useCallback(async () => invoke<RepoList>("repos_list"), []);
+  const reposAdd = useCallback(
+    async (path: string) => invoke<RepoSummary>("repos_add", { path }),
+    [],
+  );
+  const reposRemove = useCallback(
+    async (id: string) => {
+      await invoke("repos_remove", { id });
+    },
+    [],
+  );
+  const reposSetActive = useCallback(
+    async (id: string) => {
+      await invoke("repos_set_active", { id });
+    },
+    [],
+  );
+
   return {
     status,
     ping,
@@ -140,5 +164,9 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     restackResolve,
     restackContinue,
     mergeRunHappyPath,
+    reposList,
+    reposAdd,
+    reposRemove,
+    reposSetActive,
   };
 }

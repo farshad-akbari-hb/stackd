@@ -4,7 +4,6 @@
 //! `dispatch`. Keeps the registry obvious at a glance for the spike;
 //! we can switch to a derive-macro pattern once we have ~10+ methods.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,9 +14,10 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, MergeRunHappyPathParams, Notification, PingResult, ReposSetParams,
-    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError,
-    SubscribeParams, SubscribeResult,
+    EventNotification, MergeRunHappyPathParams, Notification, PingResult, ReposAddParams,
+    ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
+    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
+    SubscribeResult,
 };
 use crate::app::AppState;
 use crate::merge;
@@ -51,6 +51,10 @@ pub async fn dispatch(
         "subscribe" => handle_subscribe(params, ctx).await,
         "stack.get" => handle_stack_get(ctx).await,
         "repos.set" => handle_repos_set(params, ctx).await,
+        "repos.list" => handle_repos_list(ctx).await,
+        "repos.add" => handle_repos_add(params, ctx).await,
+        "repos.remove" => handle_repos_remove(params, ctx).await,
+        "repos.set_active" => handle_repos_set_active(params, ctx).await,
         "restack.state" => handle_restack_state(ctx).await,
         "restack.resolve" => handle_restack_resolve(params, ctx).await,
         "restack.continue" => handle_restack_continue(ctx).await,
@@ -98,24 +102,102 @@ async fn handle_subscribe(
 }
 
 async fn handle_stack_get(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
-    let snapshot = ctx.app.stack.snapshot().await;
+    let snapshot = ctx.app.repos.active_stack().await;
     serde_json::to_value(snapshot).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_repos_list(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
+    let list = ctx.app.repos.list().await;
+    serde_json::to_value(list).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_repos_add(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let ReposAddParams { path } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("repos.add params: {e}")))?,
+        None => return Err(RpcError::invalid_params("repos.add requires params")),
+    };
+    let summary = ctx
+        .app
+        .repos
+        .add(std::path::PathBuf::from(&path))
+        .await
+        .map_err(|e| RpcError::internal(format!("repos.add: {e}")))?;
+    // Make it active right away so subsequent stack.get / restack.*
+    // operate on it without an extra IPC round-trip.
+    let _ = ctx.app.repos.set_active(&summary.id).await;
+    ctx.events().publish(Event {
+        channel: "repos.updated".into(),
+        data: serde_json::json!({ "added": summary.id.clone() }),
+    });
+    serde_json::to_value(summary).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_repos_remove(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let ReposRemoveParams { id } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("repos.remove params: {e}")))?,
+        None => return Err(RpcError::invalid_params("repos.remove requires params")),
+    };
+    ctx.app
+        .repos
+        .remove(&id)
+        .await
+        .map_err(|e| RpcError::internal(format!("repos.remove: {e}")))?;
+    ctx.events().publish(Event {
+        channel: "repos.updated".into(),
+        data: serde_json::json!({ "removed": id }),
+    });
+    Ok(serde_json::json!({}))
+}
+
+async fn handle_repos_set_active(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let ReposSetActiveParams { id } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("repos.set_active params: {e}")))?,
+        None => return Err(RpcError::invalid_params("repos.set_active requires params")),
+    };
+    ctx.app
+        .repos
+        .set_active(&id)
+        .await
+        .map_err(|e| RpcError::invalid_params(format!("repos.set_active: {e}")))?;
+    ctx.events().publish(Event {
+        channel: "repos.updated".into(),
+        data: serde_json::json!({ "active": id.clone() }),
+    });
+    Ok(serde_json::json!({}))
 }
 
 async fn handle_repos_set(
     params: Option<Value>,
     ctx: Arc<MethodCtx>,
 ) -> Result<Value, RpcError> {
+    // repos.set is the legacy M0 surface — kept so existing IPC clients
+    // (and the daemon's own STACKD_REPO bootstrap) still work. New code
+    // uses repos.add + repos.set_active.
     let ReposSetParams { path } = match params {
         Some(p) => serde_json::from_value(p)
             .map_err(|e| RpcError::invalid_params(format!("repos.set params: {e}")))?,
         None => return Err(RpcError::invalid_params("repos.set requires params")),
     };
-    let pb = PathBuf::from(&path);
     ctx.app
-        .set_active_repo(pb.clone())
+        .set_active_repo(std::path::PathBuf::from(&path))
         .await
         .map_err(|e| RpcError::internal(format!("set_active_repo: {e}")))?;
+    ctx.events().publish(Event {
+        channel: "repos.updated".into(),
+        data: serde_json::json!({ "set": path.clone() }),
+    });
     let result = ReposSetResult { path };
     serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
 }
@@ -123,7 +205,7 @@ async fn handle_repos_set(
 async fn handle_restack_state(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
     let repo = ctx
         .app
-        .stack
+        .repos
         .active_path()
         .await
         .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
@@ -145,7 +227,7 @@ async fn handle_restack_resolve(
 
     let repo = ctx
         .app
-        .stack
+        .repos
         .active_path()
         .await
         .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
@@ -174,7 +256,7 @@ async fn handle_restack_resolve(
 async fn handle_restack_continue(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
     let repo = ctx
         .app
-        .stack
+        .repos
         .active_path()
         .await
         .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
@@ -205,7 +287,7 @@ async fn handle_merge_run_happy_path(
 
     let repo = ctx
         .app
-        .stack
+        .repos
         .active_path()
         .await
         .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;

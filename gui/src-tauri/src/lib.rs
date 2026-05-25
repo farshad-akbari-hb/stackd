@@ -54,6 +54,29 @@ async fn repos_set(path: String, state: State<'_, DaemonClient>) -> Result<Value
 }
 
 #[tauri::command]
+async fn repos_list(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("repos.list", None).await
+}
+
+#[tauri::command]
+async fn repos_add(path: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    let params = serde_json::json!({ "path": path });
+    state.call("repos.add", Some(params)).await
+}
+
+#[tauri::command]
+async fn repos_remove(id: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    let params = serde_json::json!({ "id": id });
+    state.call("repos.remove", Some(params)).await
+}
+
+#[tauri::command]
+async fn repos_set_active(id: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    let params = serde_json::json!({ "id": id });
+    state.call("repos.set_active", Some(params)).await
+}
+
+#[tauri::command]
 async fn restack_state(state: State<'_, DaemonClient>) -> Result<Value, String> {
     state.call("restack.state", None).await
 }
@@ -130,6 +153,10 @@ pub fn run() {
             daemon_subscribe,
             stack_get,
             repos_set,
+            repos_list,
+            repos_add,
+            repos_remove,
+            repos_set_active,
             restack_state,
             restack_resolve,
             restack_continue,

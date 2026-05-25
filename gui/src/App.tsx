@@ -13,6 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
 import { RepoPicker } from "@/components/RepoPicker";
+import { RepoSidebar } from "@/components/RepoSidebar";
 import { StackTree } from "@/components/StackTree";
 import {
   useDaemon,
@@ -42,13 +43,13 @@ function App() {
     if (event.channel === "test_tick") {
       const data = event.data as TestTickData;
       setTickCount(data.count);
-    } else if (event.channel === "stack.updated") {
+    } else if (event.channel === "stack.updated" || event.channel === "repos.updated") {
       // Don't trust the event payload as full state — re-fetch.
       void refreshStack();
     }
   }, []);
 
-  const { status, ping, subscribe, stackGet, reposSet } = useDaemon({ onEvent });
+  const { status, ping, subscribe, stackGet, reposAdd } = useDaemon({ onEvent });
 
   const refreshStack = useCallback(async () => {
     try {
@@ -108,10 +109,10 @@ function App() {
 
   const onSelectRepo = useCallback(
     async (path: string) => {
-      await reposSet(path);
+      await reposAdd(path);
       await refreshStack();
     },
-    [reposSet, refreshStack],
+    [reposAdd, refreshStack],
   );
 
   return (
@@ -119,7 +120,7 @@ function App() {
       <header className="mt-10 flex flex-col items-center gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">stackd</h1>
-          <Badge variant="secondary">v0.0.0 · M0 Day 5</Badge>
+          <Badge variant="secondary">v0.0.0 · M1 W1</Badge>
         </div>
         <StatusBanner status={status} />
       </header>
@@ -127,8 +128,11 @@ function App() {
       <Separator className="my-6 w-1/2" />
 
       <section className="flex w-full max-w-2xl flex-col items-stretch gap-6 px-6 pb-12">
-        <Card title="Repository" subtitle="Path to a git-spice-tracked repo. Sets the active repo.">
-          <RepoPicker onSelect={onSelectRepo} disabled={status !== "connected"} />
+        <Card title="Repositories" subtitle="Registered repos. Click to activate; × to remove.">
+          <div className="flex flex-col gap-3">
+            <RepoSidebar />
+            <RepoPicker onSelect={onSelectRepo} disabled={status !== "connected"} />
+          </div>
         </Card>
 
         <Card

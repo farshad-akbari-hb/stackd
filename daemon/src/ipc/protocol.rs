@@ -159,6 +159,21 @@ pub struct ReposSetResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReposAddParams {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReposRemoveParams {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReposSetActiveParams {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RestackResolveParams {
     pub path: String,
     pub content: String,

@@ -13,3 +13,13 @@ path = "src/lib.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+# ts-rs generates TypeScript type definitions from Rust types via
+# #[derive(TS)]. Codegen is triggered by `cargo test --features
+# export-types` — the generated .ts files land in
+# ../gui/src/ipc/generated/.
+ts-rs = { version = "12", features = ["serde-compat"] }
+
+[features]
+# Feature-gated so consumers (daemon/, gui/src-tauri/) don't pull
+# ts-rs at runtime — only the codegen test does.
+export-types = []

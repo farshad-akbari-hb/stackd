@@ -1,0 +1,12 @@
+# Workspace-wide Cargo config.
+#
+# Currently used only to pin `TS_RS_EXPORT_DIR` so the ts-rs-generated
+# .ts files land in gui/src/ipc/generated/, not in
+# shared/gui/... (ts-rs resolves `../` segments literally inside the
+# manifest dir).
+#
+# `relative = true` makes the value relative to the directory
+# containing this file — i.e. the workspace root.
+
+[env]
+TS_RS_EXPORT_DIR = { value = ".", relative = true }

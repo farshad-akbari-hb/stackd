@@ -27,20 +27,13 @@ export interface TestTickData {
   count: number;
 }
 
-/* ---- Stack model (mirrors shared/src/stack.rs) ---- */
+/* ---- Stack model — generated from shared/src/stack.rs via ts-rs.
+       Don't edit those types here; re-run `cargo test -p stackd-shared`. */
 
-export interface Branch {
-  name: string;
-  parent: string | null;
-  children: string[];
-  is_current: boolean;
-}
-
-export interface Stack {
-  repo_path: string;
-  trunk: string;
-  branches: Branch[];
-}
+export type { Branch } from "./generated/Branch";
+export type { Stack } from "./generated/Stack";
+export type { RepoSummary } from "./generated/RepoSummary";
+export type { RepoList } from "./generated/RepoList";
 
 export interface StackUpdatedData {
   repo_path: string;

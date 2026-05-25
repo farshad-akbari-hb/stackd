@@ -44,5 +44,10 @@ Thumbs.db
 tmp/
 tests/fixtures/tmp/
 
+# Stray ts-rs output if .cargo/config.toml's TS_RS_EXPORT_DIR is
+# missing — should never happen normally but covers reruns under CI
+# matrices that don't read the config.
+shared/bindings/
+
 # stackd local state (when daemon runs from repo)
 .stackd/
