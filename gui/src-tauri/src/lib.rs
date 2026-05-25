@@ -42,6 +42,17 @@ async fn daemon_subscribe(
     state.call("subscribe", Some(params)).await
 }
 
+#[tauri::command]
+async fn stack_get(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("stack.get", None).await
+}
+
+#[tauri::command]
+async fn repos_set(path: String, state: State<'_, DaemonClient>) -> Result<Value, String> {
+    let params = serde_json::json!({ "path": path });
+    state.call("repos.set", Some(params)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -75,7 +86,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             daemon_status,
             daemon_ping,
-            daemon_subscribe
+            daemon_subscribe,
+            stack_get,
+            repos_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

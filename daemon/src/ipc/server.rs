@@ -8,21 +8,22 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use tokio::net::UnixListener;
 
 use super::connection::serve_connection;
-use super::events::EventBus;
+use crate::app::AppState;
 
 pub struct Server {
     socket_path: PathBuf,
-    events: EventBus,
+    app: Arc<AppState>,
 }
 
 impl Server {
-    pub fn new(socket_path: PathBuf, events: EventBus) -> Self {
-        Self { socket_path, events }
+    pub fn new(socket_path: PathBuf, app: Arc<AppState>) -> Self {
+        Self { socket_path, app }
     }
 
     /// Bind and serve forever. Cancellation = drop the task.
@@ -54,9 +55,9 @@ impl Server {
                 .accept()
                 .await
                 .context("accept new connection")?;
-            let events = self.events.clone();
+            let app = self.app.clone();
             tokio::spawn(async move {
-                if let Err(err) = serve_connection(stream, events).await {
+                if let Err(err) = serve_connection(stream, app).await {
                     tracing::warn!(?err, "connection ended with error");
                 }
             });

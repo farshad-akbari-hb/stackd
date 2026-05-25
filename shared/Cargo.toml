@@ -12,3 +12,4 @@ description = "Types and IPC contract shared between the stackd daemon and the T
 path = "src/lib.rs"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }

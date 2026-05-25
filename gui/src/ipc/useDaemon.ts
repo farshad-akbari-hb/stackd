@@ -17,6 +17,8 @@ import type {
   DaemonEvent,
   DaemonStatus,
   PingResult,
+  ReposSetResult,
+  Stack,
   SubscribeResult,
 } from "./types";
 
@@ -36,6 +38,8 @@ export interface UseDaemonResult {
   status: DaemonStatus;
   ping: () => Promise<{ result: PingResult; rttMs: number }>;
   subscribe: (channel: string) => Promise<SubscribeResult>;
+  stackGet: () => Promise<Stack | null>;
+  reposSet: (path: string) => Promise<ReposSetResult>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -86,5 +90,13 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     return invoke<SubscribeResult>("daemon_subscribe", { channel });
   }, []);
 
-  return { status, ping, subscribe };
+  const stackGet = useCallback(async () => {
+    return invoke<Stack | null>("stack_get");
+  }, []);
+
+  const reposSet = useCallback(async (path: string) => {
+    return invoke<ReposSetResult>("repos_set", { path });
+  }, []);
+
+  return { status, ping, subscribe, stackGet, reposSet };
 }

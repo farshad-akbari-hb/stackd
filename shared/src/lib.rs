@@ -1,11 +1,16 @@
 //! Types shared between the stackd daemon and the Tauri shell.
 //!
-//! M0 Day 0 stub. Real IPC types (Stack, Branch, PullRequest, MergeOp,
-//! ...) arrive in M0 Day 1+ (Phase 2). See DESIGN.md §3 and
-//! IMPLEMENTATION-PLAN.md §3 (Week 1).
+//! Keep this crate dependency-light. Heavy types (PullRequest with
+//! GitHub-specific enums, MergeOp FSM states) will land in their own
+//! modules. Everything reachable here must derive Serialize +
+//! Deserialize since both sides ship JSON.
 
-/// Crate-level version string, used by the daemon's startup banner and
-/// later by the IPC handshake to negotiate compatibility.
+pub mod stack;
+
+pub use stack::{Branch, Stack};
+
+/// Crate-level version string, used by the daemon's startup banner
+/// and later by the IPC handshake to negotiate compatibility.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }

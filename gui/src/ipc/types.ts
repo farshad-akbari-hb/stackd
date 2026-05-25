@@ -26,3 +26,29 @@ export interface DaemonEvent<TData = unknown> {
 export interface TestTickData {
   count: number;
 }
+
+/* ---- Stack model (mirrors shared/src/stack.rs) ---- */
+
+export interface Branch {
+  name: string;
+  parent: string | null;
+  children: string[];
+  is_current: boolean;
+}
+
+export interface Stack {
+  repo_path: string;
+  trunk: string;
+  branches: Branch[];
+}
+
+export interface StackUpdatedData {
+  repo_path: string;
+  trunk?: string;
+  branch_count?: number;
+  error?: string;
+}
+
+export interface ReposSetResult {
+  path: string;
+}

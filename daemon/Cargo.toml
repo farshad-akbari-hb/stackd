@@ -31,3 +31,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 # XDG-style cross-platform data dir for the socket path.
 directories = "6"
+
+# Filesystem watching for stack-state refresh. notify-debouncer-mini
+# collapses bursts (git operations touch many refs at once) into a
+# single event after a quiet window.
+notify = "8"
+notify-debouncer-mini = "0.7"

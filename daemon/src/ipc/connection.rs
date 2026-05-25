@@ -17,9 +17,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-use super::events::EventBus;
 use super::methods::{dispatch, MethodCtx};
 use super::protocol::{Notification, Request, Response, RpcError};
+use crate::app::AppState;
 
 /// Single outbound frame on the writer channel.
 #[derive(Debug)]
@@ -29,7 +29,7 @@ enum Outbound {
 }
 
 /// Drive one accepted connection until either side closes.
-pub async fn serve_connection(stream: UnixStream, events: EventBus) -> Result<()> {
+pub async fn serve_connection(stream: UnixStream, app: Arc<AppState>) -> Result<()> {
     let (read_half, write_half) = stream.into_split();
     let reader = BufReader::new(read_half);
 
@@ -49,7 +49,7 @@ pub async fn serve_connection(stream: UnixStream, events: EventBus) -> Result<()
         }
     });
 
-    let ctx = Arc::new(MethodCtx { events, out_tx: notif_tx });
+    let ctx = Arc::new(MethodCtx { app, out_tx: notif_tx });
 
     let writer_handle = tokio::spawn(writer_loop(write_half, out_rx));
     let reader_result = reader_loop(reader, out_tx, ctx).await;

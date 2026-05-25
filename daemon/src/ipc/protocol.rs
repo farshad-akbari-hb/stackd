@@ -147,3 +147,13 @@ pub struct EventNotification {
     pub channel: String,
     pub data: Value,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReposSetParams {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReposSetResult {
+    pub path: String,
+}
