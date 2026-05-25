@@ -1,3 +1,25 @@
+/*
+ * Stackd — Pipeline design system.
+ *
+ * The visual language comes from /tmp/stackd-redesign (Claude Design,
+ * "Pipeline" direction). Two themes (light / dark) defined as CSS vars.
+ * Shadcn's semantic tokens (--background, --foreground, --card,
+ * --primary, --muted-foreground, …) are mapped onto Pipeline's values
+ * so every existing shadcn component reskins automatically. A handful
+ * of design-specific tokens (--ink-faint, --border-soft, --brand-soft,
+ * --success, --warning, --diff-*, --sel-bg) live alongside.
+ *
+ * Color decisions per the design source (app/pipeline.jsx `themes`):
+ *   light → paper white #fafaf8 + graphite #0e0e0c + accent #2a4d8f
+ *   dark  → charcoal  #0e0e10 + cream     #f0eee8 + accent #7da3e6
+ *
+ * Typography:
+ *   --font-sans    Geist (body, controls)         via @fontsource-variable/geist
+ *   --font-mono    Geist Mono (branch names, sha) via Google Fonts
+ *   --font-serif   Instrument Serif (display)     via Google Fonts (italic by default)
+ *   --font-heading defaults to serif — h1/h2 lean editorial.
+ */
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -6,8 +28,13 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    /* Fonts */
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    --font-mono: 'Geist Mono', ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+    --font-heading: var(--font-serif);
+
+    /* Shadcn semantic tokens (auto-applied by Button, Card, Dialog, …) */
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -39,6 +66,19 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+
+    /* Pipeline extensions — referenceable as text-ink-faint, bg-success, etc. */
+    --color-ink-faint: var(--ink-faint);
+    --color-border-soft: var(--border-soft);
+    --color-brand: var(--brand);
+    --color-brand-foreground: var(--brand-foreground);
+    --color-brand-soft: var(--brand-soft);
+    --color-brand-2: var(--brand-2);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-sel-bg: var(--sel-bg);
+
+    /* Radii (kept) */
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -49,90 +89,132 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    /* — Pipeline LIGHT — paper white + graphite + indigo accent — */
+    --background: #fafaf8;            /* page bg            (t.bg)        */
+    --foreground: #0e0e0c;            /* primary ink        (t.ink)       */
+    --card: #ffffff;                  /* raised surface     (t.panel)     */
+    --card-foreground: #0e0e0c;
+    --popover: #ffffff;
+    --popover-foreground: #0e0e0c;
+    --primary: #2a4d8f;               /* CTA / brand        (t.accent)    */
+    --primary-foreground: #ffffff;
+    --secondary: #f5f4f1;             /* alt surface        (t.panelAlt)  */
+    --secondary-foreground: #0e0e0c;
+    --muted: #f5f4f1;
+    --muted-foreground: #6b6b66;      /* secondary text     (t.muted)     */
+    --accent: #f5f4f1;                /* hover surface — NOT the brand    */
+    --accent-foreground: #0e0e0c;
+    --destructive: #b53a30;
+    --border: #e8e6e0;                /* primary divider    (t.line)      */
+    --input: #e8e6e0;
+    --ring: rgba(42, 77, 143, 0.40);
+    --chart-1: #2a4d8f;
+    --chart-2: #c97b3b;
+    --chart-3: #2d7a4a;
+    --chart-4: #a06700;
+    --chart-5: #b53a30;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+
+    /* Sidebar — Pipeline keeps it visually flush with bg */
+    --sidebar: #fafaf8;
+    --sidebar-foreground: #0e0e0c;
+    --sidebar-primary: #2a4d8f;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #ffffff;
+    --sidebar-accent-foreground: #0e0e0c;
+    --sidebar-border: #efedea;        /* lighter divider    (t.lineSoft)  */
+    --sidebar-ring: rgba(42, 77, 143, 0.40);
+
+    /* Pipeline extensions */
+    --ink-faint: #a3a39e;             /* tertiary text      (t.faint)     */
+    --border-soft: #efedea;           /* secondary divider  (t.lineSoft)  */
+    --brand: #2a4d8f;                 /* alias of primary, here for clarity at call sites */
+    --brand-foreground: #ffffff;
+    --brand-soft: rgba(42, 77, 143, 0.10);  /* selected-card halo (t.accentSoft) */
+    --brand-2: #c97b3b;               /* warm display accent (t.accent2) */
+    --success: #2d7a4a;               /* CI pass / file added (t.good)   */
+    --warning: #a06700;               /* CI pending           (t.warn)   */
+    --diff-add: rgba(45, 122, 74, 0.08);
+    --diff-add-bar: #2d7a4a;
+    --diff-del: rgba(181, 58, 48, 0.08);
+    --diff-del-bar: #b53a30;
+    --sel-bg: rgba(42, 77, 143, 0.06); /* file-row selected (t.selBg)    */
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    /* — Pipeline DARK — charcoal + cream + lighter indigo — */
+    --background: #0e0e10;
+    --foreground: #f0eee8;
+    --card: #151517;
+    --card-foreground: #f0eee8;
+    --popover: #151517;
+    --popover-foreground: #f0eee8;
+    --primary: #7da3e6;
+    --primary-foreground: #0e0e10;
+    --secondary: #1c1c1f;
+    --secondary-foreground: #f0eee8;
+    --muted: #1c1c1f;
+    --muted-foreground: #8a8a85;
+    --accent: #1c1c1f;
+    --accent-foreground: #f0eee8;
+    --destructive: #e07a72;
+    --border: #26262a;
+    --input: #26262a;
+    --ring: rgba(125, 163, 230, 0.5);
+    --chart-1: #7da3e6;
+    --chart-2: #e5a070;
+    --chart-3: #7dba8d;
+    --chart-4: #d8a850;
+    --chart-5: #e07a72;
+
+    --sidebar: #0e0e10;
+    --sidebar-foreground: #f0eee8;
+    --sidebar-primary: #7da3e6;
+    --sidebar-primary-foreground: #0e0e10;
+    --sidebar-accent: #151517;
+    --sidebar-accent-foreground: #f0eee8;
+    --sidebar-border: #1d1d20;
+    --sidebar-ring: rgba(125, 163, 230, 0.5);
+
+    --ink-faint: #52524e;
+    --border-soft: #1d1d20;
+    --brand: #7da3e6;
+    --brand-foreground: #0e0e10;
+    --brand-soft: rgba(125, 163, 230, 0.15);
+    --brand-2: #e5a070;
+    --success: #7dba8d;
+    --warning: #d8a850;
+    --diff-add: rgba(125, 186, 141, 0.12);
+    --diff-add-bar: #7dba8d;
+    --diff-del: rgba(224, 122, 114, 0.12);
+    --diff-del-bar: #e07a72;
+    --sel-bg: rgba(125, 163, 230, 0.10);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    }
+    font-feature-settings: "ss01", "cv11";  /* Geist alt forms */
+  }
   html {
     @apply font-sans;
-    }
+  }
+  /* Display copy reads editorial by default. Pipeline uses Instrument
+   * Serif italic for big titles; opting in per-component is too noisy. */
+  h1, h2 {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: -0.5px;
+  }
 }
 
-/* CodeMirror @codemirror/merge sizing.
+/* CodeMirror @codemirror/merge sizing — kept from M0.
  * MergeView and EditorView default to height: auto, which collapses
- * to zero when the mount has no intrinsic height. Force a usable
- * viewport. Fine-tune in M5 when the real conflict UI lands. */
+ * to zero when the mount has no intrinsic height. */
 .cm-mount-base .cm-editor {
   max-height: 16rem;
 }
