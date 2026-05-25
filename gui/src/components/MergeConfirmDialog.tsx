@@ -1,32 +1,27 @@
 /**
- * MergeConfirmDialog — last-line-of-defence before a real merge runs.
+ * MergeConfirmDialog — Pipeline redesign.
  *
- * Layout (top → bottom):
- *   ┌─ DialogHeader ──────────────────────────────────────┐
- *   │ Title + one-line irreversibility note              │
- *   ├─ Summary row ──────────────────────────────────────┤
- *   │ trunk · "merging N of M PRs"                       │
- *   ├─ Strategy picker ──────────────────────────────────┤
- *   │ [ Squash ] [ Merge ] [ Rebase ]                    │
- *   ├─ Scope picker ─────────────────────────────────────┤
- *   │ "Merge the bottom N PR(s) from this stack"         │
- *   │ [1] [2] [3]                                        │
- *   ├─ Targeted branches (live preview) ─────────────────┤
- *   │ #1 feat/foo · #2 feat/bar                          │
- *   ├─ Collapsible "Show exact commands" ────────────────┤
- *   │ per-PR gh/gs/git sequence                          │
- *   ├─ INV-2 footnote (muted) ───────────────────────────┤
- *   └─ Footer: [ Cancel ] [ Merge N PR(s) — run for real ]
+ * Editorial confirmation before a real merge fires. Owns its own
+ * strategy + scope state so the user can override the global default
+ * per run.
  *
- * Invariants enforced in the UI:
- *   - Scope is a contiguous bottom-up *prefix* of the stack
- *     (encoded as a single integer N ∈ [1, M], so invalid
- *      selections are unrepresentable).
- *   - Strategy is one of squash | merge | rebase; the dialog
- *     opens at the user's default but does not persist changes.
+ * Visual structure:
+ *   ┌─ DialogHeader ───────────────────────────────────────┐
+ *   │ "Merge {N} PR(s)?" — italic-serif headline          │
+ *   │ one-line irreversibility note (muted)                │
+ *   ├─ summary badges ─────────────────────────────────────┤
+ *   │ trunk · "N of M selected"                            │
+ *   ├─ Strategy picker ────────────────────────────────────┤
+ *   │ [ Squash ] [ Merge ] [ Rebase ]                      │
+ *   ├─ Scope picker ───────────────────────────────────────┤
+ *   │ [1] [2] [3]  ← bottom-up prefix; invalid states     │
+ *   │              unrepresentable.                         │
+ *   ├─ "Will merge in this order" preview ─────────────────┤
+ *   ├─ "Show exact commands" toggle (collapsed by default)─┤
+ *   └─ Cancel / Merge button (accent, not destructive)     │
  *
- * The retarget step is the one where INV-2 matters; we surface
- * it explicitly with the "happens before delete" note.
+ * INV-2 (retarget-before-delete) footnote stays — it earns the
+ * dialog its trust.
  */
 
 import { useEffect, useState } from "react";
@@ -54,13 +49,9 @@ const STRATEGIES: MergeStrategy[] = ["squash", "merge", "rebase"];
 interface MergeConfirmDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Full bottom-up order of mergeable targets in the active stack. */
   targets: MergeTarget[];
   trunk: string;
-  /** Initial strategy (from user's global settings). The user can
-   *  override per-merge without changing the persisted default. */
   defaultStrategy: MergeStrategy;
-  /** Called with the actual subset + strategy the user confirmed. */
   onConfirm: (
     selected: MergeTarget[],
     strategy: MergeStrategy,
@@ -76,13 +67,11 @@ export function MergeConfirmDialog({
   onConfirm,
 }: MergeConfirmDialogProps) {
   const total = targets.length;
-  // Default: merge the whole stack (matches old behaviour).
   const [count, setCount] = useState(total);
   const [strategy, setStrategy] = useState<MergeStrategy>(defaultStrategy);
   const [showCommands, setShowCommands] = useState(false);
   const [running, setRunning] = useState(false);
 
-  // Reset whenever the dialog re-opens or the upstream stack changes.
   useEffect(() => {
     if (open) {
       setCount(total || 1);
@@ -93,40 +82,47 @@ export function MergeConfirmDialog({
   }, [open, total, defaultStrategy]);
 
   const selected = targets.slice(0, Math.min(count, total));
+  const title =
+    selected.length === 1
+      ? "Merge this PR?"
+      : selected.length === total
+        ? "Merge the entire stack?"
+        : `Merge ${selected.length} of ${total} PRs?`;
   const confirmLabel = running
     ? "Merging…"
     : selected.length === 1
-      ? `Merge PR #${selected[0]?.pr_number} — run for real`
-      : `Merge ${selected.length} PRs — run for real`;
+      ? `Merge PR #${selected[0]?.pr_number}`
+      : `Merge ${selected.length} PRs`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Confirm real merge</DialogTitle>
-          <DialogDescription>
-            Real-mode is on. The daemon will run the exact sequence below
-            in order. Once <code className="font-mono text-xs">gh pr merge</code>{" "}
+      <DialogContent className="max-w-2xl gap-5 rounded-xl border-border bg-card p-7">
+        <DialogHeader className="gap-2">
+          <DialogTitle className="font-serif text-[28px] leading-tight italic tracking-[-0.01em] text-foreground">
+            {title}
+          </DialogTitle>
+          <DialogDescription className="text-[13.5px] leading-relaxed text-muted-foreground">
+            The daemon will run the exact sequence below in order. Once{" "}
+            <code className="font-mono text-foreground">gh pr merge</code>{" "}
             lands for the first PR, this cannot be undone.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5">
           {/* Summary */}
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">
-              trunk · <span className="font-mono ml-1">{trunk}</span>
+            <Badge variant="secondary" className="font-mono text-[11px]">
+              trunk · {trunk}
             </Badge>
-            <Badge>
+            <Badge className="font-mono text-[11px]">
               {selected.length} of {total} PR{total === 1 ? "" : "s"}
             </Badge>
           </div>
 
-          <Separator />
+          <Separator className="bg-border-soft" />
 
-          {/* Strategy picker */}
           <Field
-            label="Merge strategy"
+            label="Strategy"
             hint="Overrides your default for this run only."
           >
             <ButtonRow
@@ -136,10 +132,9 @@ export function MergeConfirmDialog({
             />
           </Field>
 
-          {/* Scope picker */}
           <Field
             label="How many PRs"
-            hint="Stacked merges must run bottom-up — the picker covers the bottom N of the stack."
+            hint="Bottom-up — the picker covers the bottom N of the stack."
           >
             <ButtonRow
               options={range(1, total).map((n) => ({
@@ -151,30 +146,33 @@ export function MergeConfirmDialog({
             />
           </Field>
 
-          <Separator />
+          <Separator className="bg-border-soft" />
 
           {/* Targeted list */}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              Will merge in this order
-            </span>
-            <ol className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
+            <SectionLabel>Will merge in this order</SectionLabel>
+            <ol className="flex flex-col gap-1.5">
               {selected.map((t, i) => (
                 <li
                   key={t.branch}
-                  className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5"
+                  className="flex items-center gap-3 rounded-md border border-border-soft bg-secondary px-3 py-2"
                 >
-                  <span className="font-mono text-[0.7rem] text-muted-foreground">
+                  <span className="font-mono text-[10px] text-ink-faint">
                     {i + 1}.
                   </span>
-                  <Badge variant="outline" className="font-mono text-[0.7rem]">
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] text-muted-foreground"
+                  >
                     #{t.pr_number}
                   </Badge>
-                  <span className="truncate font-mono text-xs">{t.branch}</span>
+                  <span className="truncate font-mono text-[12.5px] text-foreground">
+                    {t.branch}
+                  </span>
                 </li>
               ))}
               {selected.length === 0 && (
-                <li className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">
+                <li className="rounded-md border border-dashed border-border-soft px-3 py-3 text-center text-[12px] text-muted-foreground">
                   No PRs selected.
                 </li>
               )}
@@ -187,17 +185,17 @@ export function MergeConfirmDialog({
               size="sm"
               variant="ghost"
               onClick={() => setShowCommands((v) => !v)}
-              className="self-start"
+              className="self-start text-muted-foreground"
               aria-expanded={showCommands}
             >
               {showCommands ? "Hide exact commands" : "Show exact commands"}
             </Button>
             {showCommands && (
-              <ol className="max-h-64 overflow-y-auto rounded-md border border-border bg-muted/20 p-3 font-mono text-xs">
+              <ol className="max-h-64 overflow-y-auto rounded-md border border-border-soft bg-secondary p-3 font-mono text-[12px]">
                 {selected.map((t, idx) => (
                   <li
                     key={t.branch}
-                    className="flex flex-col gap-1 py-1.5 first:pt-0 last:pb-0 [&+li]:border-t [&+li]:border-border/50 [&+li]:pt-2.5 [&+li]:mt-1"
+                    className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0 [&+li]:border-t [&+li]:border-border-soft [&+li]:pt-3 [&+li]:mt-1"
                   >
                     <div className="text-foreground">
                       <span className="text-muted-foreground">
@@ -205,7 +203,7 @@ export function MergeConfirmDialog({
                       </span>{" "}
                       <strong>#{t.pr_number}</strong> {t.branch}
                     </div>
-                    <pre className="ml-3 whitespace-pre-wrap leading-relaxed text-muted-foreground">
+                    <pre className="ml-3 leading-relaxed text-muted-foreground whitespace-pre-wrap">
 {`gh pr merge ${t.pr_number} --${strategy}
 gs repo sync
 gh pr list --base ${t.branch} --state open --json number
@@ -220,15 +218,15 @@ gs stack submit`}
             )}
           </div>
 
-          <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
-            Each <code className="font-mono">gh pr edit --base</code> (retarget)
-            is guaranteed to run before the corresponding{" "}
+          <p className="text-[11px] leading-relaxed text-ink-faint">
+            Each <code className="font-mono">gh pr edit --base</code>{" "}
+            (retarget) is guaranteed to run before the corresponding{" "}
             <code className="font-mono">git push --delete</code> — INV-2 from
             DESIGN.md §12, enforced by the type-state FSM.
           </p>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="gap-2">
           <Button
             variant="ghost"
             onClick={() => onOpenChange(false)}
@@ -237,7 +235,6 @@ gs stack submit`}
             Cancel
           </Button>
           <Button
-            variant="destructive"
             disabled={running || selected.length === 0}
             onClick={async () => {
               setRunning(true);
@@ -259,8 +256,6 @@ gs stack submit`}
 
 /* ─── helpers ─────────────────────────────────────────────── */
 
-/** Label + hint + control wrapper. Pulled out so the two pickers
- *  read identically. */
 function Field({
   label,
   hint,
@@ -272,17 +267,21 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium">{label}</span>
+      <SectionLabel>{label}</SectionLabel>
       {children}
-      {hint && (
-        <span className="text-[0.7rem] text-muted-foreground">{hint}</span>
-      )}
+      {hint && <span className="text-[11px] text-ink-faint">{hint}</span>}
     </div>
   );
 }
 
-/** Tiny generic button-row toggle. Active = default; inactive = outline.
- *  Used for both the strategy and the scope pickers. */
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="font-mono text-[10px] tracking-[0.04em] text-ink-faint uppercase">
+      {children}
+    </span>
+  );
+}
+
 function ButtonRow<T extends string | number>({
   options,
   value,
