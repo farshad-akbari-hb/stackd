@@ -177,3 +177,30 @@ pub struct RestackContinueResult {
     /// continue may write progress here even on success).
     pub stderr: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeRunHappyPathParams {
+    pub bottom_pr_number: u32,
+    pub bottom_branch: String,
+    #[serde(default = "default_trunk")]
+    pub trunk: String,
+    #[serde(default = "default_strategy")]
+    pub strategy: String,
+    /// When true, drives the orchestrator with `MockGh` / `MockGs` so
+    /// no network hits and no subprocesses. Day 5 spike default.
+    #[serde(default)]
+    pub use_mock: bool,
+    /// Only honoured when `use_mock` is true. Configures the dependents
+    /// the mock returns from `list_dependents`. M0 Day 5 covers
+    /// single-PR; multiple dependents arrive when the FSM lands in M3.
+    #[serde(default)]
+    pub mock_dependents: Vec<u32>,
+}
+
+fn default_trunk() -> String {
+    "main".into()
+}
+
+fn default_strategy() -> String {
+    "squash".into()
+}

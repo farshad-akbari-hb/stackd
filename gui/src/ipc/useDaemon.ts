@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DaemonEvent,
   DaemonStatus,
+  MergeHappyPathResult,
+  MergeRequest,
   PingResult,
   ReposSetResult,
   RestackContinueResult,
@@ -46,6 +48,7 @@ export interface UseDaemonResult {
   restackState: () => Promise<RestackState>;
   restackResolve: (path: string, content: string) => Promise<RestackResolveResult>;
   restackContinue: () => Promise<RestackContinueResult>;
+  mergeRunHappyPath: (req: MergeRequest) => Promise<MergeHappyPathResult>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -116,6 +119,17 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     return invoke<RestackContinueResult>("restack_continue");
   }, []);
 
+  const mergeRunHappyPath = useCallback(async (req: MergeRequest) => {
+    return invoke<MergeHappyPathResult>("merge_run_happy_path", {
+      bottomPrNumber: req.bottom_pr_number,
+      bottomBranch: req.bottom_branch,
+      trunk: req.trunk,
+      strategy: req.strategy,
+      useMock: req.use_mock,
+      mockDependents: req.mock_dependents,
+    });
+  }, []);
+
   return {
     status,
     ping,
@@ -125,5 +139,6 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     restackState,
     restackResolve,
     restackContinue,
+    mergeRunHappyPath,
   };
 }

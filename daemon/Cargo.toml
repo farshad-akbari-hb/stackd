@@ -37,3 +37,7 @@ directories = "6"
 # single event after a quiet window.
 notify = "8"
 notify-debouncer-mini = "0.7"
+
+# Adapter traits in merge/ are async; async-trait is the standard way
+# to express that as a stable trait API without GAT gymnastics.
+async-trait = "0.1"

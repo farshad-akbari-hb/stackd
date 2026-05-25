@@ -75,3 +75,39 @@ export interface RestackContinueResult {
   exit_code: number;
   stderr: string;
 }
+
+/* ---- Merge types (mirrors daemon/src/merge/) ---- */
+
+export interface MergeRequest {
+  bottom_pr_number: number;
+  bottom_branch: string;
+  trunk: string;
+  /** "squash" | "merge" | "rebase" */
+  strategy: string;
+  use_mock: boolean;
+  mock_dependents: number[];
+}
+
+export interface MergeReport {
+  merged_pr: number;
+  retargeted_prs: number[];
+  deleted_branch: string;
+}
+
+/**
+ * Variant-tagged MockCall as Rust's serde serializes the enum. Unit
+ * variants come through as bare strings; data variants as
+ * `{ "VariantName": { ...payload } }`.
+ */
+export type MockCall =
+  | "GsRepoSync"
+  | "GsStackRestack"
+  | "GsStackSubmit"
+  | { GhMerge: { number: number; strategy: string } }
+  | { GhListDependents: { base: string } }
+  | { GhRetargetPr: { number: number; new_base: string } }
+  | { GitDeleteRemoteBranch: { branch: string } };
+
+export type MergeHappyPathResult =
+  | { mode: "mock"; report: MergeReport; calls: MockCall[] }
+  | { mode: "real"; report: MergeReport };

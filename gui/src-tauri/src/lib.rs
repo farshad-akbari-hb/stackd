@@ -73,6 +73,27 @@ async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, Strin
     state.call("restack.continue", None).await
 }
 
+#[tauri::command]
+async fn merge_run_happy_path(
+    bottom_pr_number: u32,
+    bottom_branch: String,
+    trunk: String,
+    strategy: String,
+    use_mock: bool,
+    mock_dependents: Vec<u32>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "bottom_pr_number": bottom_pr_number,
+        "bottom_branch": bottom_branch,
+        "trunk": trunk,
+        "strategy": strategy,
+        "use_mock": use_mock,
+        "mock_dependents": mock_dependents,
+    });
+    state.call("merge.run_happy_path", Some(params)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -111,7 +132,8 @@ pub fn run() {
             repos_set,
             restack_state,
             restack_resolve,
-            restack_continue
+            restack_continue,
+            merge_run_happy_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

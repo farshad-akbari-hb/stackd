@@ -15,11 +15,12 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, Notification, PingResult, ReposSetParams, ReposSetResult,
-    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
-    SubscribeResult,
+    EventNotification, MergeRunHappyPathParams, Notification, PingResult, ReposSetParams,
+    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError,
+    SubscribeParams, SubscribeResult,
 };
 use crate::app::AppState;
+use crate::merge;
 use crate::restack;
 
 static SUBSCRIPTION_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +54,7 @@ pub async fn dispatch(
         "restack.state" => handle_restack_state(ctx).await,
         "restack.resolve" => handle_restack_resolve(params, ctx).await,
         "restack.continue" => handle_restack_continue(ctx).await,
+        "merge.run_happy_path" => handle_merge_run_happy_path(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -189,6 +191,70 @@ async fn handle_restack_continue(ctx: Arc<MethodCtx>) -> Result<Value, RpcError>
 
     let result = RestackContinueResult { exit_code, stderr };
     serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_merge_run_happy_path(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: MergeRunHappyPathParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("merge.run_happy_path params: {e}")))?,
+        None => return Err(RpcError::invalid_params("merge.run_happy_path requires params")),
+    };
+
+    let repo = ctx
+        .app
+        .stack
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
+
+    let request = merge::MergeRequest {
+        bottom_pr_number: p.bottom_pr_number,
+        bottom_branch: p.bottom_branch,
+        trunk: p.trunk,
+        strategy: p.strategy,
+    };
+
+    let result = if p.use_mock {
+        // Spike path: drive the orchestrator with mocks. Returns the
+        // call log alongside the report so the UI can show what
+        // would have been called.
+        let rec = merge::CallRecorder::new();
+        let gh = merge::MockGh::new(rec.clone(), p.mock_dependents.clone());
+        let gs = merge::MockGs::new(rec.clone());
+        let report = merge::run_happy_path(&repo, &request, &gh, &gs)
+            .await
+            .map_err(|e| RpcError::internal(format!("merge: {e}")))?;
+        serde_json::json!({
+            "mode": "mock",
+            "report": report,
+            "calls": rec.snapshot(),
+        })
+    } else {
+        // Real path. Day 5 supports it but expects authenticated gh +
+        // an actual remote — see IMPLEMENTATION-PLAN.md §2 Day 5.
+        let gh = merge::RealGh;
+        let gs = merge::RealGs;
+        let report = merge::run_happy_path(&repo, &request, &gh, &gs)
+            .await
+            .map_err(|e| RpcError::internal(format!("merge: {e}")))?;
+        serde_json::json!({
+            "mode": "real",
+            "report": report,
+        })
+    };
+
+    ctx.events().publish(Event {
+        channel: "merge.completed".into(),
+        data: serde_json::json!({
+            "pr": p.bottom_pr_number,
+            "use_mock": p.use_mock,
+        }),
+    });
+
+    Ok(result)
 }
 
 /// Pumps events from the broadcast bus to the connection writer.

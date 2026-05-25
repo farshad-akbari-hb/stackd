@@ -19,6 +19,7 @@ use tracing_subscriber::EnvFilter;
 
 mod app;
 mod ipc;
+mod merge;
 mod paths;
 mod restack;
 mod stack;

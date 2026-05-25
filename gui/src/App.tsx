@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ConflictView } from "@/components/ConflictView";
+import { MergeBottomPr } from "@/components/MergeBottomPr";
 import { RepoPicker } from "@/components/RepoPicker";
 import { StackTree } from "@/components/StackTree";
 import {
@@ -118,7 +119,7 @@ function App() {
       <header className="mt-10 flex flex-col items-center gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">stackd</h1>
-          <Badge variant="secondary">v0.0.0 · M0 Day 4</Badge>
+          <Badge variant="secondary">v0.0.0 · M0 Day 5</Badge>
         </div>
         <StatusBanner status={status} />
       </header>
@@ -175,6 +176,13 @@ function App() {
           subtitle="M0 Day 4 — live restack state from the daemon; fixture content when idle"
         >
           <ConflictView />
+        </Card>
+
+        <Card
+          title="Merge bottom PR"
+          subtitle="M0 Day 5 — happy-path orchestrator; default mock mode records call sequence"
+        >
+          <MergeBottomPr />
         </Card>
       </section>
     </main>

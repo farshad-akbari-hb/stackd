@@ -3304,6 +3304,7 @@ name = "stackd-daemon"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "directories",
  "notify",
  "notify-debouncer-mini",
