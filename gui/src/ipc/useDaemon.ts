@@ -82,12 +82,28 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
         // Tauri not ready yet — ignore; the status event will arrive.
       }
 
-      unlistenStatus = await listen<DaemonStatus>(EVT_STATUS, (e) => {
+      // React 19 Strict Mode renders effects mount→cleanup→mount. The
+      // async `listen()` calls may resolve AFTER our cleanup ran with
+      // `unlistenEvent` still undefined, leaving a leaked listener that
+      // gets paired with a second one on the next mount → every event
+      // fires onEvent twice. Cure: after each await, check `cancelled`
+      // and detach immediately if we lost the race.
+      const u1 = await listen<DaemonStatus>(EVT_STATUS, (e) => {
         setStatus(e.payload);
       });
-      unlistenEvent = await listen<DaemonEvent>(EVT_EVENT, (e) => {
+      if (cancelled) {
+        u1();
+      } else {
+        unlistenStatus = u1;
+      }
+      const u2 = await listen<DaemonEvent>(EVT_EVENT, (e) => {
         onEventRef.current?.(e.payload);
       });
+      if (cancelled) {
+        u2();
+      } else {
+        unlistenEvent = u2;
+      }
     })();
 
     return () => {

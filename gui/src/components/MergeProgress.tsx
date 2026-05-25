@@ -6,9 +6,16 @@
  * merge.cancelled events. Each event updates a small in-memory
  * timeline.
  *
- * v0.5: progress is text-based ("feature/a → merging"). Real per-PR
- * checkboxes + ETA come in M3 W9 polish (we have the wire format;
- * just need the visuals).
+ * Layout rules (matters because the log can grow long):
+ *   - SheetContent is a flex column with a fixed height.
+ *   - Header is `shrink-0`.
+ *   - Log is the only `flex-1 min-h-0 overflow-y-auto` region.
+ *   - Footer (Clear + Close) is `shrink-0` — always reachable even
+ *     when the log fills the viewport.
+ *
+ * Auto-close: success states close the sheet after a short delay so
+ * the user isn't stuck staring at "✓ merge complete". Failures stay
+ * open so the error remains visible until dismissed.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -17,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -36,6 +44,8 @@ interface MergeProgressProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+const AUTO_CLOSE_MS = 1500;
 
 export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
   const [events, setEvents] = useState<StepEvent[]>([]);
@@ -66,6 +76,25 @@ export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
     void subscribe("merge.cancelled").catch(() => {});
   }, [status, subscribe]);
 
+  // Auto-close on success. Failures stay open so the user can read
+  // the error before dismissing manually.
+  useEffect(() => {
+    if (!open || !completed || failed) return;
+    const id = window.setTimeout(() => onOpenChange(false), AUTO_CLOSE_MS);
+    return () => window.clearTimeout(id);
+  }, [open, completed, failed, onOpenChange]);
+
+  // Wipe the log when the sheet closes so a subsequent merge starts
+  // from a clean slate. Without this, a second merge appends to the
+  // first run's log.
+  useEffect(() => {
+    if (!open) {
+      setEvents([]);
+      setCompleted(null);
+      setFailed(null);
+    }
+  }, [open]);
+
   const reset = () => {
     setEvents([]);
     setCompleted(null);
@@ -74,36 +103,46 @@ export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="h-[40vh]">
-        <SheetHeader>
+      <SheetContent side="bottom" className="flex h-[60vh] flex-col">
+        <SheetHeader className="shrink-0">
           <SheetTitle>Merge progress</SheetTitle>
           <SheetDescription>
-            Live FSM steps from the daemon. Closes automatically on done/failed.
+            Live FSM steps from the daemon. Closes automatically when the
+            merge completes.
           </SheetDescription>
         </SheetHeader>
-        <div className="mt-4 flex flex-col gap-2 overflow-y-auto text-sm">
+
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto rounded-md border border-border bg-muted/20 p-3 text-sm">
           {events.length === 0 && !completed && !failed && (
             <p className="text-muted-foreground">Waiting for merge events…</p>
           )}
           {events.map((e, i) => (
             <div key={i} className="flex items-center gap-2 font-mono text-xs">
-              <Badge variant="outline">{e.state ?? e.phase ?? "?"}</Badge>
-              <span>{e.branch ?? "(stack)"}</span>
+              <Badge variant="outline" className="font-mono text-[0.7rem]">
+                {e.state ?? e.phase ?? "?"}
+              </Badge>
+              <span className="truncate">{e.branch ?? "(stack)"}</span>
             </div>
           ))}
           {completed && (
-            <p className="font-medium text-emerald-600 dark:text-emerald-400">
+            <p className="mt-2 font-medium text-emerald-600 dark:text-emerald-400">
               ✓ merge complete (op {completed})
             </p>
           )}
           {failed && (
-            <p className="font-medium text-destructive">✗ {failed}</p>
+            <p className="mt-2 font-medium text-destructive">✗ {failed}</p>
           )}
         </div>
-        <div className="mt-4">
-          <Button size="sm" variant="outline" onClick={reset}>
+
+        <div className="mt-3 flex shrink-0 items-center justify-between gap-2">
+          <Button size="sm" variant="ghost" onClick={reset}>
             Clear log
           </Button>
+          <SheetClose asChild>
+            <Button size="sm" variant="outline">
+              Close
+            </Button>
+          </SheetClose>
         </div>
       </SheetContent>
     </Sheet>
