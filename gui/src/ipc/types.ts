@@ -38,6 +38,9 @@ export type { PullRequest } from "./generated/PullRequest";
 export type { PrState } from "./generated/PrState";
 export type { CiState } from "./generated/CiState";
 export type { MergeableState } from "./generated/MergeableState";
+export type { FileDiff } from "./generated/FileDiff";
+export type { FileStatus } from "./generated/FileStatus";
+export type { DiffMode } from "./generated/DiffMode";
 
 export interface StackUpdatedData {
   repo_path: string;

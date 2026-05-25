@@ -3,10 +3,12 @@
 //! Every public type derives ts_rs::TS so the GUI gets matching
 //! TypeScript definitions via `cargo test --features export-types`.
 
+pub mod diff;
 pub mod pr;
 pub mod repos;
 pub mod stack;
 
+pub use diff::{DiffMode, FileDiff, FileStatus};
 pub use pr::{CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
 pub use stack::{Branch, Stack};
@@ -45,5 +47,8 @@ mod tests {
         PrState::export(&cfg).expect("export PrState");
         CiState::export(&cfg).expect("export CiState");
         MergeableState::export(&cfg).expect("export MergeableState");
+        FileDiff::export(&cfg).expect("export FileDiff");
+        FileStatus::export(&cfg).expect("export FileStatus");
+        DiffMode::export(&cfg).expect("export DiffMode");
     }
 }

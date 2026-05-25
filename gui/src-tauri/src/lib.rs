@@ -97,6 +97,21 @@ async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, Strin
 }
 
 #[tauri::command]
+async fn pr_diff(
+    branch: String,
+    against: String,
+    mode: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "branch": branch,
+        "against": against,
+        "mode": mode,
+    });
+    state.call("pr.diff", Some(params)).await
+}
+
+#[tauri::command]
 async fn merge_run_happy_path(
     bottom_pr_number: u32,
     bottom_branch: String,
@@ -160,7 +175,8 @@ pub fn run() {
             restack_state,
             restack_resolve,
             restack_continue,
-            merge_run_happy_path
+            merge_run_happy_path,
+            pr_diff
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

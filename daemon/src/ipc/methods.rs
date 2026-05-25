@@ -14,14 +14,16 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, MergeRunHappyPathParams, Notification, PingResult, ReposAddParams,
-    ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
+    EventNotification, MergeRunHappyPathParams, Notification, PingResult, PrDiffParams,
+    ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
     RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
     SubscribeResult,
 };
 use crate::app::AppState;
+use crate::diff;
 use crate::merge;
 use crate::restack;
+use stackd_shared::DiffMode;
 
 static SUBSCRIPTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -59,6 +61,7 @@ pub async fn dispatch(
         "restack.resolve" => handle_restack_resolve(params, ctx).await,
         "restack.continue" => handle_restack_continue(ctx).await,
         "merge.run_happy_path" => handle_merge_run_happy_path(params, ctx).await,
+        "pr.diff" => handle_pr_diff(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -337,6 +340,32 @@ async fn handle_merge_run_happy_path(
     });
 
     Ok(result)
+}
+
+async fn handle_pr_diff(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let PrDiffParams { branch, against, mode } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("pr.diff params: {e}")))?,
+        None => return Err(RpcError::invalid_params("pr.diff requires params")),
+    };
+    let mode = match mode.as_str() {
+        "vs_parent" => DiffMode::VsParent,
+        "cumulative" => DiffMode::Cumulative,
+        other => return Err(RpcError::invalid_params(format!("unknown mode: {other}"))),
+    };
+    let repo = ctx
+        .app
+        .repos
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo"))?;
+    let diffs = diff::compute_diff(&repo, &branch, &against, mode)
+        .await
+        .map_err(|e| RpcError::internal(format!("compute_diff: {e}")))?;
+    serde_json::to_value(diffs).map_err(|e| RpcError::internal(e.to_string()))
 }
 
 /// Pumps events from the broadcast bus to the connection writer.

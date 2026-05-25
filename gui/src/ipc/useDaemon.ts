@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DaemonEvent,
   DaemonStatus,
+  DiffMode,
+  FileDiff,
   MergeHappyPathResult,
   MergeRequest,
   PingResult,
@@ -55,6 +57,7 @@ export interface UseDaemonResult {
   reposAdd: (path: string) => Promise<RepoSummary>;
   reposRemove: (id: string) => Promise<void>;
   reposSetActive: (id: string) => Promise<void>;
+  prDiff: (branch: string, against: string, mode: DiffMode) => Promise<FileDiff[]>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -154,6 +157,12 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     [],
   );
 
+  const prDiff = useCallback(
+    async (branch: string, against: string, mode: DiffMode) =>
+      invoke<FileDiff[]>("pr_diff", { branch, against, mode }),
+    [],
+  );
+
   return {
     status,
     ping,
@@ -168,5 +177,6 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     reposAdd,
     reposRemove,
     reposSetActive,
+    prDiff,
   };
 }

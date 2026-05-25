@@ -11,6 +11,8 @@ import type { Branch, PrState, Stack } from "@/ipc";
 
 interface StackTreeProps {
   stack: Stack;
+  selectedBranch?: string | null;
+  onSelectBranch?: (name: string) => void;
 }
 
 interface Node {
@@ -33,30 +35,39 @@ function flatten(stack: Stack): Node[] {
   return out;
 }
 
-export function StackTree({ stack }: StackTreeProps) {
+export function StackTree({ stack, selectedBranch, onSelectBranch }: StackTreeProps) {
   const ordered = flatten(stack).slice().reverse();
   return (
     <ul className="flex flex-col gap-1 font-mono text-sm leading-7">
-      {ordered.map(({ branch, depth }) => (
-        <li
-          key={branch.name}
-          className="flex items-center gap-2"
-          style={{ paddingLeft: `${depth * 1.25}rem` }}
-        >
-          <span className="text-muted-foreground select-none">
-            {branch.children.length > 0 ? "├──" : "└──"}
-          </span>
-          <span
-            className={branch.is_current ? "font-semibold text-foreground" : ""}
+      {ordered.map(({ branch, depth }) => {
+        const isSelected = selectedBranch === branch.name;
+        return (
+          <li
+            key={branch.name}
+            className="flex items-center gap-2"
+            style={{ paddingLeft: `${depth * 1.25}rem` }}
           >
-            {branch.name}
-          </span>
-          {branch.is_current && (
-            <span className="text-xs text-muted-foreground">◀ current</span>
-          )}
-          {branch.pr && <PrBadges pr={branch.pr} />}
-        </li>
-      ))}
+            <span className="text-muted-foreground select-none">
+              {branch.children.length > 0 ? "├──" : "└──"}
+            </span>
+            <button
+              onClick={() => onSelectBranch?.(branch.name)}
+              className={
+                "flex flex-1 items-center gap-2 rounded px-1 hover:bg-muted/50 " +
+                (isSelected ? "bg-muted" : "") +
+                (branch.is_current ? " font-semibold text-foreground" : "")
+              }
+              disabled={!onSelectBranch}
+            >
+              <span>{branch.name}</span>
+              {branch.is_current && (
+                <span className="text-xs text-muted-foreground">◀ current</span>
+              )}
+              {branch.pr && <PrBadges pr={branch.pr} />}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }

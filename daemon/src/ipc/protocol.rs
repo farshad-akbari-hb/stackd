@@ -174,6 +174,19 @@ pub struct ReposSetActiveParams {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrDiffParams {
+    /// Branch name to diff. The PR number is informational only —
+    /// we diff by branch ref, which is faster + works without a
+    /// remote.
+    pub branch: String,
+    /// Either the parent branch (for vs_parent) or the trunk
+    /// (for cumulative).
+    pub against: String,
+    /// "vs_parent" or "cumulative".
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RestackResolveParams {
     pub path: String,
     pub content: String,

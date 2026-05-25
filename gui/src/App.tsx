@@ -20,6 +20,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
+import { PrDetail } from "@/components/PrDetail";
 import { RepoPicker } from "@/components/RepoPicker";
 import { RepoSidebar } from "@/components/RepoSidebar";
 import { StackTree } from "@/components/StackTree";
@@ -31,7 +32,7 @@ import {
   type Stack,
 } from "@/ipc";
 
-const APP_VERSION = "v0.1.0 · M1";
+const APP_VERSION = "v0.2.0 · M2";
 
 interface PingState {
   result: PingResult;
@@ -42,6 +43,7 @@ function App() {
   const [stack, setStack] = useState<Stack | null>(null);
   const [stackError, setStackError] = useState<string | null>(null);
   const [spikeOpen, setSpikeOpen] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
 
   const onEvent = useCallback((event: DaemonEvent) => {
     if (
@@ -99,13 +101,26 @@ function App() {
             {stackError ? (
               <p className="text-sm text-destructive">{stackError}</p>
             ) : stack ? (
-              <StackTree stack={stack} />
+              <StackTree
+                stack={stack}
+                selectedBranch={selectedBranch}
+                onSelectBranch={setSelectedBranch}
+              />
             ) : (
               <p className="text-sm text-muted-foreground">
                 No active repo yet. Add one in the sidebar.
               </p>
             )}
           </Card>
+
+          {stack && selectedBranch && (
+            <div className="min-h-[60vh]">
+              {(() => {
+                const b = stack.branches.find((x) => x.name === selectedBranch);
+                return b ? <PrDetail stack={stack} branch={b} /> : null;
+              })()}
+            </div>
+          )}
 
           <SpikeSection open={spikeOpen} onToggle={() => setSpikeOpen(!spikeOpen)} />
         </main>
