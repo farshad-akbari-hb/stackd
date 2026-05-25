@@ -16,12 +16,18 @@
  * design's prototype only ever drew one diff so this is our extension.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Layout } from "react-resizable-panels";
 
 import { Button } from "@/components/ui/button";
 import { ConversationTab } from "@/components/ConversationTab";
 import { DiffViewer } from "@/components/DiffViewer";
 import { FileTree } from "@/components/FileTree";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import {
   useDaemon,
   type Branch,
@@ -45,6 +51,31 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Persisted [files | diff] split. Separate key from the root
+  // layout so the two splits' sizes don't trample each other.
+  const initialReviewLayout = useRef<Layout | undefined>(
+    (() => {
+      if (typeof window === "undefined") return undefined;
+      try {
+        const raw = window.localStorage.getItem("stackd:layout:review");
+        if (!raw) return undefined;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Layout)
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    })(),
+  );
+  const onReviewLayoutChanged = useCallback((layout: Layout) => {
+    try {
+      window.localStorage.setItem("stackd:layout:review", JSON.stringify(layout));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const fetchDiff = useCallback(async () => {
     setLoading(true);
@@ -143,22 +174,37 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
           ) : !files ? (
             <Skeleton />
           ) : (
-            <div className="grid h-full w-full grid-cols-[220px_1fr] overflow-hidden">
-              <div className="overflow-y-auto border-r border-border-soft p-3">
-                <FileTree
-                  files={files}
-                  selected={selected}
-                  onSelect={setSelected}
-                />
-              </div>
-              <div className="overflow-hidden">
-                {files[selected] ? (
-                  <DiffViewer file={files[selected]} height="100%" />
-                ) : (
-                  <Empty />
-                )}
-              </div>
-            </div>
+            <ResizablePanelGroup
+              orientation="horizontal"
+              defaultLayout={initialReviewLayout.current}
+              onLayoutChanged={onReviewLayoutChanged}
+              className="h-full w-full overflow-hidden"
+            >
+              <ResizablePanel
+                id="review-files"
+                defaultSize={20}
+                minSize={12}
+                maxSize={50}
+              >
+                <div className="h-full overflow-y-auto border-r border-border-soft p-3">
+                  <FileTree
+                    files={files}
+                    selected={selected}
+                    onSelect={setSelected}
+                  />
+                </div>
+              </ResizablePanel>
+              <ResizableHandle />
+              <ResizablePanel id="review-diff" defaultSize={80}>
+                <div className="h-full overflow-hidden">
+                  {files[selected] ? (
+                    <DiffViewer file={files[selected]} height="100%" />
+                  ) : (
+                    <Empty />
+                  )}
+                </div>
+              </ResizablePanel>
+            </ResizablePanelGroup>
           ))}
 
         {tab === "conversation" && (
