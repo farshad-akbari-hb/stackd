@@ -6,11 +6,13 @@
 pub mod diff;
 pub mod pr;
 pub mod repos;
+pub mod review;
 pub mod stack;
 
 pub use diff::{DiffMode, FileDiff, FileStatus};
 pub use pr::{CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
+pub use review::{ReviewComment, ReviewEvent, ReviewThread};
 pub use stack::{Branch, Stack};
 
 /// Crate-level version string, used by the daemon's startup banner
@@ -50,5 +52,8 @@ mod tests {
         FileDiff::export(&cfg).expect("export FileDiff");
         FileStatus::export(&cfg).expect("export FileStatus");
         DiffMode::export(&cfg).expect("export DiffMode");
+        ReviewThread::export(&cfg).expect("export ReviewThread");
+        ReviewComment::export(&cfg).expect("export ReviewComment");
+        ReviewEvent::export(&cfg).expect("export ReviewEvent");
     }
 }

@@ -35,7 +35,7 @@ import {
   type Stack,
 } from "@/ipc";
 
-const APP_VERSION = "v0.5.0 · M3";
+const APP_VERSION = "v0.7.0 · M4";
 
 interface PingState {
   result: PingResult;

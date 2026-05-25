@@ -97,6 +97,50 @@ async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, Strin
 }
 
 #[tauri::command]
+async fn pr_review_threads(
+    owner: String,
+    repo: String,
+    pr_number: u32,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({ "owner": owner, "repo": repo, "pr_number": pr_number });
+    state.call("pr.review_threads", Some(params)).await
+}
+
+#[tauri::command]
+async fn pr_post_comment(
+    owner: String,
+    repo: String,
+    pr_number: u32,
+    file_path: String,
+    line: u32,
+    body: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "owner": owner, "repo": repo, "pr_number": pr_number,
+        "file_path": file_path, "line": line, "body": body,
+    });
+    state.call("pr.post_comment", Some(params)).await
+}
+
+#[tauri::command]
+async fn pr_submit_review(
+    owner: String,
+    repo: String,
+    pr_number: u32,
+    event: String,
+    body: Option<String>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "owner": owner, "repo": repo, "pr_number": pr_number,
+        "event": event, "body": body,
+    });
+    state.call("pr.submit_review", Some(params)).await
+}
+
+#[tauri::command]
 async fn merge_start_stack(
     branches: Vec<serde_json::Value>,
     trunk: String,
@@ -196,7 +240,10 @@ pub fn run() {
             restack_continue,
             merge_run_happy_path,
             merge_start_stack,
-            pr_diff
+            pr_diff,
+            pr_review_threads,
+            pr_post_comment,
+            pr_submit_review
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

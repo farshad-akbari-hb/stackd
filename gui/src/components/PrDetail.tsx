@@ -16,6 +16,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ConversationTab } from "@/components/ConversationTab";
 import { DiffViewer } from "@/components/DiffViewer";
 import { FileTree } from "@/components/FileTree";
 import {
@@ -97,12 +99,18 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
         </Button>
       </header>
 
+      <Tabs defaultValue="files" className="flex flex-1 flex-col overflow-hidden">
+        <TabsList className="mx-3 mt-2 self-start">
+          <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="conversation">Conversation</TabsTrigger>
+        </TabsList>
+        <TabsContent value="files" className="flex-1 overflow-hidden">
       {error ? (
         <div className="p-4 text-sm text-destructive">{error}</div>
       ) : !files ? (
         <Skeleton />
       ) : (
-        <div className="grid flex-1 grid-cols-[20rem_1fr] overflow-hidden">
+        <div className="grid h-full grid-cols-[20rem_1fr] overflow-hidden">
           <div className="overflow-y-auto border-r border-border">
             <FileTree files={files} selected={selected} onSelect={setSelected} />
           </div>
@@ -115,6 +123,21 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
           </div>
         </div>
       )}
+        </TabsContent>
+        <TabsContent value="conversation" className="flex-1 overflow-y-auto p-3">
+          {branch.pr ? (
+            <ConversationTab
+              owner="mock"
+              repo="mock"
+              prNumber={branch.pr.number}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No PR associated with this branch.
+            </p>
+          )}
+        </TabsContent>
+      </Tabs>
     </article>
   );
 }

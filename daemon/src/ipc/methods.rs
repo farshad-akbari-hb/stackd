@@ -15,15 +15,16 @@ use tokio::sync::mpsc;
 use super::events::{Event, EventBus};
 use super::protocol::{
     EventNotification, MergeRunHappyPathParams, MergeStartStackParams, Notification, PingResult,
-    PrDiffParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams, ReposSetParams,
-    ReposSetResult, RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError,
-    SubscribeParams, SubscribeResult,
+    PrDiffParams, PrPostCommentParams, PrReviewThreadsParams, PrSubmitReviewParams, ReposAddParams,
+    ReposRemoveParams, ReposSetActiveParams, ReposSetParams, ReposSetResult,
+    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
+    SubscribeResult,
 };
 use crate::app::AppState;
 use crate::diff;
 use crate::merge;
 use crate::restack;
-use stackd_shared::DiffMode;
+use stackd_shared::{DiffMode, ReviewEvent};
 
 static SUBSCRIPTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -63,6 +64,9 @@ pub async fn dispatch(
         "merge.run_happy_path" => handle_merge_run_happy_path(params, ctx).await,
         "merge.start_stack" => handle_merge_start_stack(params, ctx).await,
         "pr.diff" => handle_pr_diff(params, ctx).await,
+        "pr.review_threads" => handle_pr_review_threads(params, ctx).await,
+        "pr.post_comment" => handle_pr_post_comment(params, ctx).await,
+        "pr.submit_review" => handle_pr_submit_review(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -415,6 +419,73 @@ async fn handle_merge_start_stack(
     };
 
     Ok(result)
+}
+
+async fn handle_pr_review_threads(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: PrReviewThreadsParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("pr.review_threads params: {e}")))?,
+        None => return Err(RpcError::invalid_params("pr.review_threads requires params")),
+    };
+    let threads = ctx
+        .app
+        .reviews
+        .list_threads(&p.owner, &p.repo, p.pr_number)
+        .await
+        .map_err(|e| RpcError::internal(format!("list_threads: {e}")))?;
+    serde_json::to_value(threads).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_pr_post_comment(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: PrPostCommentParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("pr.post_comment params: {e}")))?,
+        None => return Err(RpcError::invalid_params("pr.post_comment requires params")),
+    };
+    let comment = ctx
+        .app
+        .reviews
+        .post_comment(&p.owner, &p.repo, p.pr_number, &p.file_path, p.line, &p.body)
+        .await
+        .map_err(|e| RpcError::internal(format!("post_comment: {e}")))?;
+    ctx.events().publish(Event {
+        channel: "reviews.updated".into(),
+        data: serde_json::json!({ "pr": p.pr_number }),
+    });
+    serde_json::to_value(comment).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_pr_submit_review(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: PrSubmitReviewParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("pr.submit_review params: {e}")))?,
+        None => return Err(RpcError::invalid_params("pr.submit_review requires params")),
+    };
+    let event = match p.event.as_str() {
+        "approve" => ReviewEvent::Approve,
+        "request_changes" => ReviewEvent::RequestChanges,
+        "comment" => ReviewEvent::Comment,
+        other => return Err(RpcError::invalid_params(format!("unknown event: {other}"))),
+    };
+    ctx.app
+        .reviews
+        .submit_review(&p.owner, &p.repo, p.pr_number, event, p.body.as_deref())
+        .await
+        .map_err(|e| RpcError::internal(format!("submit_review: {e}")))?;
+    ctx.events().publish(Event {
+        channel: "reviews.updated".into(),
+        data: serde_json::json!({ "pr": p.pr_number, "event": p.event }),
+    });
+    Ok(serde_json::json!({}))
 }
 
 async fn handle_pr_diff(

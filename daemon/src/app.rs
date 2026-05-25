@@ -18,7 +18,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 
-use crate::github::{auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient};
+use crate::github::{
+    auth_token_from_gh, GhClient, MockGhClient, MockReviewClient, OctocrabGhClient, ReviewClient,
+};
 use crate::ipc::EventBus;
 use crate::journal::Journal;
 use crate::merge::{self, lock::MockLabelAdapter};
@@ -28,11 +30,10 @@ pub struct AppState {
     pub events: EventBus,
     pub repos: Registry,
     pub journal: Journal,
-    /// Label adapter used by the merge driver's lock subsystem. M3
-    /// ships with MockLabelAdapter as the default (D20); the real
-    /// GhAdapter-backed implementation arrives once we have a
-    /// non-test deployment to verify against.
     pub label_adapter: Arc<dyn crate::merge::lock::LabelAdapter>,
+    /// Review client. M4 ships with MockReviewClient as the default;
+    /// the GraphQL-backed real client is D23 (deferred to v1.0).
+    pub reviews: Arc<dyn ReviewClient>,
 }
 
 impl AppState {
@@ -60,6 +61,7 @@ impl AppState {
             events,
             journal,
             label_adapter: Arc::new(MockLabelAdapter::new()),
+            reviews: Arc::new(MockReviewClient::new()),
         })
     }
 

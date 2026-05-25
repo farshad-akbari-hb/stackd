@@ -41,6 +41,9 @@ export type { MergeableState } from "./generated/MergeableState";
 export type { FileDiff } from "./generated/FileDiff";
 export type { FileStatus } from "./generated/FileStatus";
 export type { DiffMode } from "./generated/DiffMode";
+export type { ReviewThread } from "./generated/ReviewThread";
+export type { ReviewComment } from "./generated/ReviewComment";
+export type { ReviewEvent } from "./generated/ReviewEvent";
 
 export interface StackUpdatedData {
   repo_path: string;

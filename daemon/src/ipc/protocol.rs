@@ -209,6 +209,34 @@ fn default_use_mock() -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrReviewThreadsParams {
+    pub owner: String,
+    pub repo: String,
+    pub pr_number: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrPostCommentParams {
+    pub owner: String,
+    pub repo: String,
+    pub pr_number: u32,
+    pub file_path: String,
+    pub line: u32,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrSubmitReviewParams {
+    pub owner: String,
+    pub repo: String,
+    pub pr_number: u32,
+    /// "approve" | "request_changes" | "comment"
+    pub event: String,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrDiffParams {
     /// Branch name to diff. The PR number is informational only —
     /// we diff by branch ref, which is faster + works without a

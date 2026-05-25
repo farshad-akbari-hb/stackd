@@ -12,8 +12,10 @@
 
 pub mod client;
 pub mod poller;
+pub mod reviews;
 
 pub use client::{
     auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient, RepoCoordinate,
 };
 pub use poller::{PollerHandle, Pulse};
+pub use reviews::{MockReviewClient, ReviewClient};
