@@ -11,7 +11,12 @@
  * lives in React state (a `Set<string>` of folder paths); v1 keeps
  * it ephemeral, persistence comes when we see usage demand.
  *
- * Rendering:
+ * Two view modes (user-toggleable, persisted via localStorage):
+ *   tree — the default, grouped + collapsible (see above)
+ *   flat — files in their original diff order with full paths, no
+ *          folder nodes. Selection still index-based against `files`.
+ *
+ * Rendering (tree mode):
  *   ▾ src              folder rows show a chevron toggle
  *     ▾ components
  *       A  Button.tsx  +12
@@ -94,6 +99,47 @@ function flattenBucket(bucket: Bucket, prefix: string): TreeNode[] {
   return [...folders, ...filesArr];
 }
 
+/** Collect every folder path in the tree, depth-first. Used by the
+ *  "collapse all" action to seed the collapsed-Set in one shot. */
+function collectFolderPaths(nodes: TreeNode[]): string[] {
+  const out: string[] = [];
+  const walk = (ns: TreeNode[]) => {
+    for (const n of ns) {
+      if (n.kind === "folder") {
+        out.push(n.path);
+        walk(n.children);
+      }
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+/* ─── view-mode persistence ────────────────────────────────
+ * Persist only the mode (tree/flat); collapsed-folder state stays
+ * ephemeral so a fresh session shows everything expanded.
+ */
+type ViewMode = "tree" | "flat";
+const VIEW_MODE_KEY = "stackd:file-tree:mode";
+
+function loadViewMode(): ViewMode {
+  if (typeof window === "undefined") return "tree";
+  try {
+    const raw = window.localStorage.getItem(VIEW_MODE_KEY);
+    return raw === "flat" ? "flat" : "tree";
+  } catch {
+    return "tree";
+  }
+}
+
+function saveViewMode(mode: ViewMode) {
+  try {
+    window.localStorage.setItem(VIEW_MODE_KEY, mode);
+  } catch {
+    // best-effort; quotas + private-mode failures are fine to swallow
+  }
+}
+
 /* ─── component ─────────────────────────────────────────── */
 
 interface FileTreeProps {
@@ -105,9 +151,16 @@ interface FileTreeProps {
 export function FileTree({ files, selected, onSelect }: FileTreeProps) {
   // Rebuild the tree only when the files change.
   const tree = useMemo(() => buildTree(files), [files]);
+  const allFolderPaths = useMemo(() => collectFolderPaths(tree), [tree]);
   // Folders are open by default. We track CLOSED paths so the
   // default state requires no priming.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [viewMode, setViewModeState] = useState<ViewMode>(loadViewMode);
+
+  const setViewMode = (mode: ViewMode) => {
+    setViewModeState(mode);
+    saveViewMode(mode);
+  };
 
   const toggle = (path: string) =>
     setCollapsed((cur) => {
@@ -117,6 +170,10 @@ export function FileTree({ files, selected, onSelect }: FileTreeProps) {
       return next;
     });
 
+  const expandAll = () => setCollapsed(new Set());
+  const collapseAll = () => setCollapsed(new Set(allFolderPaths));
+  const isFullyExpanded = collapsed.size === 0;
+
   if (files.length === 0) {
     return (
       <p className="px-2.5 py-2 text-[11px] text-muted-foreground">
@@ -125,20 +182,128 @@ export function FileTree({ files, selected, onSelect }: FileTreeProps) {
     );
   }
 
+  // Flat mode: keep files in their original diff order (the order the
+  // daemon returned them — usually git's traversal order, which often
+  // clusters related changes). Show the full path so the listing
+  // stays unambiguous without folder context.
+  const flatNodes: TreeNode[] = files.map((f, i) => {
+    const path = f.new_path ?? f.old_path ?? "?";
+    const name = path.split("/").pop() || path;
+    return { kind: "file", name, path, index: i, file: f };
+  });
+
   return (
-    <ul className="flex flex-col gap-0.5">
-      {tree.map((node) => (
-        <Row
-          key={node.path}
-          node={node}
-          depth={0}
-          selected={selected}
-          onSelect={onSelect}
-          collapsed={collapsed}
-          onToggle={toggle}
-        />
-      ))}
-    </ul>
+    <div className="flex flex-col gap-1.5">
+      <ControlBar
+        viewMode={viewMode}
+        onViewMode={setViewMode}
+        canToggleCollapse={allFolderPaths.length > 0}
+        isFullyExpanded={isFullyExpanded}
+        onExpandAll={expandAll}
+        onCollapseAll={collapseAll}
+      />
+      <ul className="flex flex-col gap-0.5">
+        {viewMode === "tree"
+          ? tree.map((node) => (
+              <Row
+                key={node.path}
+                node={node}
+                depth={0}
+                selected={selected}
+                onSelect={onSelect}
+                collapsed={collapsed}
+                onToggle={toggle}
+              />
+            ))
+          : flatNodes.map((node) => (
+              <Row
+                // include index so duplicate basenames don't collide
+                key={`${node.path}:${node.kind === "file" ? node.index : ""}`}
+                node={node}
+                depth={0}
+                selected={selected}
+                onSelect={onSelect}
+                collapsed={collapsed}
+                onToggle={toggle}
+                showFullPath
+              />
+            ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ─── header bar ───────────────────────────────────────────
+ * Two compact controls: view mode (tree/flat) + an expand/collapse
+ * toggle that's only meaningful in tree mode. Border-b gives a soft
+ * separation from the list below.
+ */
+interface ControlBarProps {
+  viewMode: ViewMode;
+  onViewMode: (mode: ViewMode) => void;
+  canToggleCollapse: boolean;
+  isFullyExpanded: boolean;
+  onExpandAll: () => void;
+  onCollapseAll: () => void;
+}
+
+function ControlBar({
+  viewMode,
+  onViewMode,
+  canToggleCollapse,
+  isFullyExpanded,
+  onExpandAll,
+  onCollapseAll,
+}: ControlBarProps) {
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border-soft pb-1.5">
+      <div className="flex gap-1">
+        <ModePill active={viewMode === "tree"} onClick={() => onViewMode("tree")}>
+          tree
+        </ModePill>
+        <ModePill active={viewMode === "flat"} onClick={() => onViewMode("flat")}>
+          flat
+        </ModePill>
+      </div>
+      {viewMode === "tree" && canToggleCollapse && (
+        <button
+          type="button"
+          onClick={isFullyExpanded ? onCollapseAll : onExpandAll}
+          className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {isFullyExpanded ? "collapse all" : "expand all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ModePill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  // Matches PrDetail's PillToggle aesthetic — mono, small, soft
+  // border. The inactive variant intentionally leans muted so the
+  // active state reads as the selected mode without shouting.
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={
+        "rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors " +
+        (active
+          ? "border-primary/40 bg-card text-foreground"
+          : "border-border-soft bg-transparent text-muted-foreground hover:text-foreground")
+      }
+    >
+      {children}
+    </button>
   );
 }
 
@@ -149,9 +314,20 @@ interface RowProps {
   onSelect: (index: number) => void;
   collapsed: Set<string>;
   onToggle: (path: string) => void;
+  /** Flat-mode flag — show full path on file rows. Tree mode keeps
+   *  just the basename since folders give context. */
+  showFullPath?: boolean;
 }
 
-function Row({ node, depth, selected, onSelect, collapsed, onToggle }: RowProps) {
+function Row({
+  node,
+  depth,
+  selected,
+  onSelect,
+  collapsed,
+  onToggle,
+  showFullPath,
+}: RowProps) {
   // 12px of indent per nesting level. Files get a chevron-width's
   // worth of extra padding so their status letter visually aligns
   // with folder names at the same depth.
@@ -184,6 +360,7 @@ function Row({ node, depth, selected, onSelect, collapsed, onToggle }: RowProps)
                 onSelect={onSelect}
                 collapsed={collapsed}
                 onToggle={onToggle}
+                showFullPath={showFullPath}
               />
             ))}
           </ul>
@@ -217,7 +394,7 @@ function Row({ node, depth, selected, onSelect, collapsed, onToggle }: RowProps)
           {statusLetter(f.status)}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
-          {node.name}
+          {showFullPath ? node.path : node.name}
         </span>
         {f.additions > 0 && (
           <span className="font-mono text-[10px] text-success">
