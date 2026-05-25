@@ -13,7 +13,12 @@
  * old dialog so nothing regresses.
  */
 
-import { useSettings, type LogLevel, type MergeStrategy } from "@/hooks/useSettings";
+import {
+  useSettings,
+  type BranchFont,
+  type LogLevel,
+  type MergeStrategy,
+} from "@/hooks/useSettings";
 import { useTheme, type Theme } from "@/hooks/useTheme";
 
 export function SettingsView() {
@@ -31,6 +36,24 @@ export function SettingsView() {
               value={theme}
               onChange={(v) => setTheme(v as Theme)}
               options={["system", "light", "dark"]}
+            />
+          </Row>
+        </Section>
+
+        <Section title="Pipeline">
+          <Row label="Branch name font">
+            <NativeSelect
+              value={settings.branchFont}
+              onChange={(v) => update({ branchFont: v as BranchFont })}
+              options={["mono", "serif"]}
+            />
+          </Row>
+          <Row label="Show PR titles under cards" last>
+            <input
+              type="checkbox"
+              checked={settings.showSecondary}
+              onChange={(e) => update({ showSecondary: e.target.checked })}
+              className="size-4 accent-primary"
             />
           </Row>
         </Section>

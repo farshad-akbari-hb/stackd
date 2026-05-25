@@ -204,6 +204,8 @@ function App() {
               onRefresh={refreshStack}
               onMergeStack={onMergeStack}
               onOpenReview={() => setScreen("review")}
+              branchFont={settings.branchFont}
+              showSecondary={settings.showSecondary}
             />
           )}
           {screen === "review" && (
@@ -257,6 +259,8 @@ function StackScreen({
   onRefresh,
   onMergeStack,
   onOpenReview,
+  branchFont,
+  showSecondary,
 }: {
   stack: Stack | null;
   stackError: string | null;
@@ -270,6 +274,8 @@ function StackScreen({
   onRefresh: () => void;
   onMergeStack: () => void;
   onOpenReview: () => void;
+  branchFont: "mono" | "serif";
+  showSecondary: boolean;
 }) {
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -323,6 +329,8 @@ function StackScreen({
             stack={stack}
             selectedBranch={selectedBranch}
             onSelectBranch={onSelectBranch}
+            branchFont={branchFont}
+            showSecondary={showSecondary}
           />
           {selectedBranch && (
             <SelectedBranchDetail

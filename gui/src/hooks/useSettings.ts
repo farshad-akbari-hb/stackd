@@ -13,6 +13,8 @@ import { useCallback, useEffect, useState } from "react";
 
 export type MergeStrategy = "squash" | "merge" | "rebase";
 export type LogLevel = "error" | "warn" | "info" | "debug" | "trace";
+/** From the Pipeline design's Tweaks panel. */
+export type BranchFont = "mono" | "serif";
 
 export interface Settings {
   mergeStrategy: MergeStrategy;
@@ -26,6 +28,17 @@ export interface Settings {
    * confirm each merge.
    */
   enableRealMerges: boolean;
+  /**
+   * Pipeline visualization tweak: how to render branch names in the
+   * timeline cards. Mono = Geist Mono (default, IDE-feeling); serif
+   * = Instrument Serif italic (more editorial).
+   */
+  branchFont: BranchFont;
+  /**
+   * Pipeline visualization tweak: render PR title + meta lines under
+   * each branch card. Off makes the timeline more compact.
+   */
+  showSecondary: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -33,6 +46,8 @@ export const DEFAULTS: Settings = {
   pollIntervalSec: 15,
   logLevel: "info",
   enableRealMerges: false,
+  branchFont: "mono",
+  showSecondary: true,
 };
 
 const STORAGE_KEY = "stackd:settings";
