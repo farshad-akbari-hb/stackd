@@ -89,9 +89,16 @@ export function PipelineTimeline({
           const isTrunk = b.name === stack.trunk;
           const isCurrent = b.name === selectedBranch;
           return (
+            // `relative z-10` lifts the card wrapper into a positive
+            // stacking layer so it paints OVER the connector line.
+            // The line uses `position: absolute + translate` and
+            // therefore lives in the "positioned descendants" paint
+            // step, which would otherwise win against static flex
+            // children — that's why the line was bleeding through
+            // the card faces in the latest screenshot.
             <div
               key={b.name}
-              className="flex min-w-[200px] flex-1 justify-center"
+              className="relative z-10 flex min-w-[200px] flex-1 justify-center"
             >
               <BranchCard
                 branch={b}

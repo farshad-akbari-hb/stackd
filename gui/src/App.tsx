@@ -273,7 +273,7 @@ function App() {
           panelRef={sidebarRef}
           id="sidebar"
           defaultSize={14}
-          minSize={10}
+          minSize={14}
           maxSize={30}
           collapsible
           collapsedSize={0}

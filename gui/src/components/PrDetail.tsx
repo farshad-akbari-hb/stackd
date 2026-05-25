@@ -183,7 +183,7 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
               <ResizablePanel
                 id="review-files"
                 defaultSize={20}
-                minSize={12}
+                minSize={16}
                 maxSize={50}
               >
                 <div className="h-full overflow-y-auto border-r border-border-soft p-3">
