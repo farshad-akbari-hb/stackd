@@ -85,6 +85,7 @@ fn parse_gs_log(repo_path: &Path, stdout: &str) -> Result<Stack> {
             parent: r.down.map(|d| d.name),
             children: r.ups.into_iter().map(|u| u.name).collect(),
             is_current: r.current,
+            pr: None,
         })
         .collect();
 

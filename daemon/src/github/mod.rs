@@ -1,0 +1,19 @@
+//! GitHub integration.
+//!
+//! Two layers:
+//!   - `GhClient` trait: list open PRs for a `(owner, repo)`, with a
+//!     mock implementation for tests and an `octocrab`-backed real
+//!     one. Both return DESIGN.md §6's `PullRequest` shape.
+//!   - `poller`: per-repo task that calls the client on an adaptive
+//!     cadence and publishes `prs.updated` events.
+//!
+//! Auth: real client runs `gh auth token` at startup and refreshes on
+//! 401, per TECH-STACK §4. Mock client ignores auth.
+
+pub mod client;
+pub mod poller;
+
+pub use client::{
+    auth_token_from_gh, GhClient, MockGhClient, OctocrabGhClient, RepoCoordinate,
+};
+pub use poller::{PollerHandle, Pulse};

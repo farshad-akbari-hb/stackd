@@ -15,6 +15,7 @@ use tokio::time::interval;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 mod app;
+mod github;
 mod ipc;
 mod merge;
 mod paths;
@@ -37,7 +38,7 @@ async fn main() -> Result<()> {
     let events = EventBus::default();
     spawn_test_tick(events.clone());
 
-    let app_state = AppState::new(events);
+    let app_state = AppState::new(events).await;
 
     // Bootstrap repos from the persisted registry (~/.config/.../
     // repos.json). Logged at INFO level so users can debug why a repo

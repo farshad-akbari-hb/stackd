@@ -42,3 +42,6 @@ notify-debouncer-mini = "0.7"
 # Adapter traits in merge/ are async; async-trait is the standard way
 # to express that as a stable trait API without GAT gymnastics.
 async-trait = "0.1"
+
+# GitHub API client (REST + GraphQL). M1 W2 onwards.
+octocrab = "0.51"

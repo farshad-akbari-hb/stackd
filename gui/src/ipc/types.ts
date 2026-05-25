@@ -34,6 +34,10 @@ export type { Branch } from "./generated/Branch";
 export type { Stack } from "./generated/Stack";
 export type { RepoSummary } from "./generated/RepoSummary";
 export type { RepoList } from "./generated/RepoList";
+export type { PullRequest } from "./generated/PullRequest";
+export type { PrState } from "./generated/PrState";
+export type { CiState } from "./generated/CiState";
+export type { MergeableState } from "./generated/MergeableState";
 
 export interface StackUpdatedData {
   repo_path: string;

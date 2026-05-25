@@ -15,6 +15,7 @@ use stackd_shared::{RepoList, RepoSummary, Stack};
 use tokio::sync::Mutex;
 
 use super::persistence::{self, PersistedRegistry, PersistedRepo};
+use crate::github::{GhClient, PollerHandle};
 use crate::ipc::EventBus;
 use crate::stack::StackWatcher;
 
@@ -22,6 +23,10 @@ use crate::stack::StackWatcher;
 pub struct Registry {
     inner: Arc<Mutex<RegistryInner>>,
     events: EventBus,
+    /// Shared GitHub client. Trait object so the daemon can swap
+    /// between Mock and Octocrab without per-call branching. Cheap
+    /// `Arc::clone` per spawned poller.
+    gh: Arc<dyn GhClient>,
 }
 
 struct RegistryInner {
@@ -36,10 +41,12 @@ struct RepoEntry {
     stack: Option<Stack>,
     /// Drop = abort watcher tasks.
     watcher: Option<StackWatcher>,
+    /// Per-repo GitHub poller. None when there's no parseable remote.
+    poller: Option<PollerHandle>,
 }
 
 impl Registry {
-    pub fn new(events: EventBus) -> Self {
+    pub fn new(events: EventBus, gh: Arc<dyn GhClient>) -> Self {
         Self {
             inner: Arc::new(Mutex::new(RegistryInner {
                 repos: HashMap::new(),
@@ -47,6 +54,7 @@ impl Registry {
                 active_id: None,
             })),
             events,
+            gh,
         }
     }
 
@@ -64,12 +72,20 @@ impl Registry {
                 self.events.clone(),
             ) {
                 Ok(watcher) => {
+                    let poller = PollerHandle::spawn(
+                        entry.path.clone(),
+                        self.gh.clone(),
+                        self.events.clone(),
+                        entry.id.clone(),
+                    )
+                    .await;
                     guard.repos.insert(
                         entry.id.clone(),
                         RepoEntry {
                             persisted: entry.clone(),
                             stack: None,
                             watcher: Some(watcher),
+                            poller: Some(poller),
                         },
                     );
                     guard.order.push(entry.id.clone());
@@ -117,9 +133,21 @@ impl Registry {
                 stack_state_for(id.clone(), self.clone()),
                 self.events.clone(),
             )?;
+            let poller = PollerHandle::spawn(
+                canonical.clone(),
+                self.gh.clone(),
+                self.events.clone(),
+                id.clone(),
+            )
+            .await;
             guard.repos.insert(
                 id.clone(),
-                RepoEntry { persisted: persisted.clone(), stack: None, watcher: Some(watcher) },
+                RepoEntry {
+                    persisted: persisted.clone(),
+                    stack: None,
+                    watcher: Some(watcher),
+                    poller: Some(poller),
+                },
             );
             guard.order.push(id.clone());
             if guard.active_id.is_none() {
@@ -154,6 +182,13 @@ impl Registry {
         if !guard.repos.contains_key(id) {
             return Err(anyhow!("unknown repo id: {id}"));
         }
+        // Bump the new active repo's pulse so the poller switches to
+        // the 15s cadence.
+        if let Some(entry) = guard.repos.get(id) {
+            if let Some(p) = entry.poller.as_ref() {
+                p.pulse.set_active();
+            }
+        }
         guard.active_id = Some(id.to_string());
         drop(guard);
         self.persist().await
@@ -176,9 +211,22 @@ impl Registry {
     }
 
     pub async fn active_stack(&self) -> Option<Stack> {
-        let guard = self.inner.lock().await;
-        let id = guard.active_id.as_ref()?;
-        guard.repos.get(id).and_then(|e| e.stack.clone())
+        let (mut stack, prs) = {
+            let guard = self.inner.lock().await;
+            let id = guard.active_id.as_ref()?;
+            let entry = guard.repos.get(id)?;
+            let prs_handle = entry.poller.as_ref().map(|p| p.latest.clone());
+            (entry.stack.clone()?, prs_handle)
+        };
+        if let Some(prs_mu) = prs {
+            let prs = prs_mu.lock().await;
+            for branch in stack.branches.iter_mut() {
+                if let Some(pr) = prs.get(&branch.name).cloned() {
+                    branch.pr = Some(pr);
+                }
+            }
+        }
+        Some(stack)
     }
 
     /// Called by `StackWatcher` after a refresh. Replaces the cached

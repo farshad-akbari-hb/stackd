@@ -120,7 +120,7 @@ function App() {
       <header className="mt-10 flex flex-col items-center gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">stackd</h1>
-          <Badge variant="secondary">v0.0.0 · M1 W1</Badge>
+          <Badge variant="secondary">v0.0.0 · M1 W2</Badge>
         </div>
         <StatusBanner status={status} />
       </header>

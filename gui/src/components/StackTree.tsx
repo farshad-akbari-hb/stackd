@@ -1,13 +1,13 @@
 /**
- * Raw stack-tree renderer.
+ * Stack-tree renderer with PR badges.
  *
- * M0 Day 2 — "unstyled, proof of data flow" per IMPLEMENTATION-PLAN
- * §2. Sorts branches bottom-up by walking from trunk via the children
- * arrays, indents per depth, marks the current branch. Polished tree
- * styling lands in M1 Week 3.
+ * M1 W2: shows each branch's PullRequest (if any) next to the name —
+ * #number, state, mergeable. Polish (clickable rows, CI rollup, review
+ * decision colors) lands in W3 once the GraphQL fetch is wired.
  */
 
-import type { Branch, Stack } from "@/ipc";
+import { Badge } from "@/components/ui/badge";
+import type { Branch, PrState, Stack } from "@/ipc";
 
 interface StackTreeProps {
   stack: Stack;
@@ -18,10 +18,6 @@ interface Node {
   depth: number;
 }
 
-/**
- * Walk children DFS from the trunk. Bottom-up rendering is the same
- * graph in reverse — easier to flatten as DFS then reverse-render.
- */
 function flatten(stack: Stack): Node[] {
   const byName = new Map(stack.branches.map((b) => [b.name, b]));
   const out: Node[] = [];
@@ -38,12 +34,9 @@ function flatten(stack: Stack): Node[] {
 }
 
 export function StackTree({ stack }: StackTreeProps) {
-  const flat = flatten(stack);
-  // Render top of stack at the top of the list (so flip the DFS order).
-  const ordered = flat.slice().reverse();
-
+  const ordered = flatten(stack).slice().reverse();
   return (
-    <ul className="font-mono text-sm leading-7">
+    <ul className="flex flex-col gap-1 font-mono text-sm leading-7">
       {ordered.map(({ branch, depth }) => (
         <li
           key={branch.name}
@@ -61,8 +54,35 @@ export function StackTree({ stack }: StackTreeProps) {
           {branch.is_current && (
             <span className="text-xs text-muted-foreground">◀ current</span>
           )}
+          {branch.pr && <PrBadges pr={branch.pr} />}
         </li>
       ))}
     </ul>
   );
+}
+
+function PrBadges({ pr }: { pr: NonNullable<Branch["pr"]> }) {
+  return (
+    <>
+      <a
+        href={pr.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-xs text-muted-foreground hover:underline"
+      >
+        #{pr.number}
+      </a>
+      <PrStateBadge state={pr.state} />
+      {pr.mergeable === "CONFLICTING" && (
+        <Badge variant="destructive">conflict</Badge>
+      )}
+    </>
+  );
+}
+
+function PrStateBadge({ state }: { state: PrState }) {
+  if (state === "DRAFT") return <Badge variant="outline">draft</Badge>;
+  if (state === "OPEN") return <Badge>open</Badge>;
+  if (state === "MERGED") return <Badge variant="secondary">merged</Badge>;
+  return <Badge variant="secondary">closed</Badge>;
 }
