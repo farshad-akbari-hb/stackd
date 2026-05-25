@@ -210,6 +210,21 @@ impl Registry {
         guard.repos.get(id).map(|e| e.persisted.path.clone())
     }
 
+    /// Treat "the UI just asked for the active repo's stack" as a
+    /// signal that the user is looking at it — bump the poller's
+    /// pulse so polling stays at ACTIVE cadence. Without this, the
+    /// pulse decays from set_active and the poller backs off to
+    /// BACKGROUND/IDLE even while the user is staring at the tree.
+    pub async fn bump_active_pulse(&self) {
+        let guard = self.inner.lock().await;
+        let Some(id) = guard.active_id.as_ref() else { return };
+        if let Some(entry) = guard.repos.get(id) {
+            if let Some(p) = entry.poller.as_ref() {
+                p.pulse.set_active();
+            }
+        }
+    }
+
     pub async fn active_stack(&self) -> Option<Stack> {
         let (mut stack, prs) = {
             let guard = self.inner.lock().await;

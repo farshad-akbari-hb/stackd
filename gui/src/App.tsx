@@ -49,6 +49,8 @@ interface PingState {
 function App() {
   const [stack, setStack] = useState<Stack | null>(null);
   const [stackError, setStackError] = useState<string | null>(null);
+  const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [spikeOpen, setSpikeOpen] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -74,11 +76,15 @@ function App() {
   const { status, stackGet, subscribe, reposAdd } = useDaemon({ onEvent });
 
   const refreshStack = useCallback(async () => {
+    setRefreshing(true);
     try {
       setStack(await stackGet());
       setStackError(null);
+      setLastRefreshAt(Date.now());
     } catch (err) {
       setStackError(String(err));
+    } finally {
+      setRefreshing(false);
     }
   }, [stackGet]);
 
@@ -189,7 +195,23 @@ function App() {
         </aside>
 
         <main className="flex flex-col gap-6 overflow-y-auto p-6">
-          <Card title="Stack" subtitle={stackSubtitle(stack)}>
+          <Card
+            title="Stack"
+            subtitle={stackSubtitle(stack, lastRefreshAt)}
+            action={
+              stack && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={refreshStack}
+                  disabled={refreshing || status !== "connected"}
+                  title="Force re-fetch from daemon (also bumps the GitHub poller cadence to 15s)"
+                >
+                  {refreshing ? "Refreshing…" : "Refresh"}
+                </Button>
+              )
+            }
+          >
             {stackError ? (
               <p className="text-sm text-destructive">{stackError}</p>
             ) : stack ? (
@@ -245,23 +267,40 @@ function App() {
   );
 }
 
-function stackSubtitle(stack: Stack | null): string {
+function stackSubtitle(stack: Stack | null, lastRefreshAt: number | null): string {
   if (!stack) return "no stack yet";
-  return `${stack.branches.length} branches · trunk ${stack.trunk}`;
+  const base = `${stack.branches.length} branches · trunk ${stack.trunk}`;
+  if (lastRefreshAt === null) return base;
+  return `${base} · refreshed ${formatRelative(lastRefreshAt)}`;
+}
+
+/** "just now" / "12s ago" / "3m ago" — keeps the subtitle compact. */
+function formatRelative(t: number): string {
+  const dSec = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (dSec < 5) return "just now";
+  if (dSec < 60) return `${dSec}s ago`;
+  const dMin = Math.round(dSec / 60);
+  if (dMin < 60) return `${dMin}m ago`;
+  return `${Math.round(dMin / 60)}h ago`;
 }
 
 interface CardProps {
   title: string;
   subtitle?: string;
+  /** Optional right-aligned controls shown in the header row. */
+  action?: React.ReactNode;
   children: React.ReactNode;
 }
 
-function Card({ title, subtitle, children }: CardProps) {
+function Card({ title, subtitle, action, children }: CardProps) {
   return (
     <article className="flex flex-col gap-3 rounded-lg border border-border bg-card p-5">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-sm font-medium">{title}</h2>
-        {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+      <header className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-sm font-medium">{title}</h2>
+          {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+        </div>
+        {action}
       </header>
       {children}
     </article>

@@ -119,6 +119,9 @@ async fn handle_subscribe(
 }
 
 async fn handle_stack_get(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
+    // UI activity = real activity. Keep the poller at ACTIVE cadence
+    // as long as the user is actively looking.
+    ctx.app.repos.bump_active_pulse().await;
     let snapshot = ctx.app.repos.active_stack().await;
     serde_json::to_value(snapshot).map_err(|e| RpcError::internal(e.to_string()))
 }

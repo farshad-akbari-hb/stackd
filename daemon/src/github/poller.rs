@@ -92,6 +92,12 @@ impl PollerHandle {
         repo_id: String,
     ) -> Self {
         let pulse = Pulse::new();
+        // A just-spawned poller is by definition active — the user
+        // just added/activated this repo. Without this, the pulse
+        // starts at u64::MAX age and the first poll runs at the
+        // 5-minute IDLE cadence, which is jarring on a fresh repo
+        // ("I added it 5 seconds ago, where are my PRs?").
+        pulse.set_active();
         let latest = Arc::new(Mutex::new(std::collections::HashMap::new()));
 
         let coord = match origin_url(&repo_path).await {
