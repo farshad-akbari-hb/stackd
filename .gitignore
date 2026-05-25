@@ -51,3 +51,6 @@ shared/bindings/
 
 # stackd local state (when daemon runs from repo)
 .stackd/
+
+# Claude Code harness state (per-session locks, etc.) — not project content.
+.claude/
