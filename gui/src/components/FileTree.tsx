@@ -1,13 +1,100 @@
 /**
- * FileTree — list of changed files (Pipeline redesign).
+ * FileTree — folder-grouped tree view of changed files.
  *
- * Flat list (no folder grouping) — matches the design's left rail
- * for the Review screen. Selected row gets the brand-soft `--sel-bg`
- * background; status letter is one of the design's semantic colors
- * (success / warning / destructive); +/- counts are tabular.
+ * Each path (e.g. "src/foo/bar.ts") is split on "/" and walked into a
+ * nested tree where folders are collapsible and files are leaves.
+ * Siblings are sorted folders-first, then alphabetically — IDE
+ * convention.
+ *
+ * Selection is still index-based against the original `files` array
+ * so this swap stays drop-in for `PrDetail`. Collapsed-folder state
+ * lives in React state (a `Set<string>` of folder paths); v1 keeps
+ * it ephemeral, persistence comes when we see usage demand.
+ *
+ * Rendering:
+ *   ▾ src              folder rows show a chevron toggle
+ *     ▾ components
+ *       A  Button.tsx  +12
+ *       M  Card.tsx    +3  −1
+ *     M  index.ts      +2  −0
+ *   A  README.md       +8         file rows show status + path + ±
  */
 
+import { useMemo, useState } from "react";
+
 import type { FileDiff, FileStatus } from "@/ipc";
+
+/* ─── tree model ─────────────────────────────────────────── */
+
+type TreeNode =
+  | { kind: "folder"; name: string; path: string; children: TreeNode[] }
+  | {
+      kind: "file";
+      name: string;
+      path: string;
+      index: number;
+      file: FileDiff;
+    };
+
+type Bucket = {
+  files: Map<string, { index: number; file: FileDiff }>;
+  folders: Map<string, Bucket>;
+};
+
+function buildTree(files: FileDiff[]): TreeNode[] {
+  const root: Bucket = { files: new Map(), folders: new Map() };
+
+  files.forEach((f, i) => {
+    const fullPath = f.new_path ?? f.old_path ?? "?";
+    const parts = fullPath.split("/").filter((p) => p.length > 0);
+    if (parts.length === 0) return;
+    let cur = root;
+    // Descend into folders, creating buckets on the way.
+    for (let p = 0; p < parts.length - 1; p++) {
+      const seg = parts[p];
+      let next = cur.folders.get(seg);
+      if (!next) {
+        next = { files: new Map(), folders: new Map() };
+        cur.folders.set(seg, next);
+      }
+      cur = next;
+    }
+    const leaf = parts[parts.length - 1];
+    cur.files.set(leaf, { index: i, file: f });
+  });
+
+  return flattenBucket(root, "");
+}
+
+function flattenBucket(bucket: Bucket, prefix: string): TreeNode[] {
+  const folders: TreeNode[] = Array.from(bucket.folders.keys())
+    .sort()
+    .map((name) => {
+      const path = prefix ? `${prefix}/${name}` : name;
+      return {
+        kind: "folder" as const,
+        name,
+        path,
+        children: flattenBucket(bucket.folders.get(name)!, path),
+      };
+    });
+  const filesArr: TreeNode[] = Array.from(bucket.files.keys())
+    .sort()
+    .map((name) => {
+      const entry = bucket.files.get(name)!;
+      const path = prefix ? `${prefix}/${name}` : name;
+      return {
+        kind: "file" as const,
+        name,
+        path,
+        index: entry.index,
+        file: entry.file,
+      };
+    });
+  return [...folders, ...filesArr];
+}
+
+/* ─── component ─────────────────────────────────────────── */
 
 interface FileTreeProps {
   files: FileDiff[];
@@ -16,6 +103,20 @@ interface FileTreeProps {
 }
 
 export function FileTree({ files, selected, onSelect }: FileTreeProps) {
+  // Rebuild the tree only when the files change.
+  const tree = useMemo(() => buildTree(files), [files]);
+  // Folders are open by default. We track CLOSED paths so the
+  // default state requires no priming.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+
+  const toggle = (path: string) =>
+    setCollapsed((cur) => {
+      const next = new Set(cur);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+
   if (files.length === 0) {
     return (
       <p className="px-2.5 py-2 text-[11px] text-muted-foreground">
@@ -23,45 +124,131 @@ export function FileTree({ files, selected, onSelect }: FileTreeProps) {
       </p>
     );
   }
+
   return (
     <ul className="flex flex-col gap-0.5">
-      {files.map((f, i) => (
-        <li key={(f.new_path ?? f.old_path ?? "") + i}>
-          <button
-            onClick={() => onSelect(i)}
-            className={
-              // Design: padding 8 10, borderRadius 6 (rounded-md), marginBottom 2.
-              "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors " +
-              (i === selected
-                ? "bg-[var(--sel-bg)] text-foreground"
-                : "hover:bg-muted/60")
-            }
-          >
-            <span
-              className={
-                "w-3 shrink-0 font-mono text-[10px] font-semibold " +
-                statusColor(f.status)
-              }
-            >
-              {statusLetter(f.status)}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
-              {f.new_path ?? f.old_path ?? "(unknown)"}
-            </span>
-            {f.additions > 0 && (
-              <span className="font-mono text-[10px] text-success">
-                +{f.additions}
-              </span>
-            )}
-            {f.deletions > 0 && (
-              <span className="font-mono text-[10px] text-destructive">
-                −{f.deletions}
-              </span>
-            )}
-          </button>
-        </li>
+      {tree.map((node) => (
+        <Row
+          key={node.path}
+          node={node}
+          depth={0}
+          selected={selected}
+          onSelect={onSelect}
+          collapsed={collapsed}
+          onToggle={toggle}
+        />
       ))}
     </ul>
+  );
+}
+
+interface RowProps {
+  node: TreeNode;
+  depth: number;
+  selected: number;
+  onSelect: (index: number) => void;
+  collapsed: Set<string>;
+  onToggle: (path: string) => void;
+}
+
+function Row({ node, depth, selected, onSelect, collapsed, onToggle }: RowProps) {
+  // 12px of indent per nesting level. Files get a chevron-width's
+  // worth of extra padding so their status letter visually aligns
+  // with folder names at the same depth.
+  const indent = depth * 12;
+
+  if (node.kind === "folder") {
+    const isOpen = !collapsed.has(node.path);
+    return (
+      <li>
+        <button
+          type="button"
+          onClick={() => onToggle(node.path)}
+          className="flex w-full items-center gap-1 rounded-md px-2.5 py-1 text-left transition-colors hover:bg-muted/60"
+          style={{ paddingLeft: indent + 6 }}
+          aria-expanded={isOpen}
+        >
+          <Chevron open={isOpen} />
+          <span className="truncate font-mono text-[12px] text-foreground">
+            {node.name}
+          </span>
+        </button>
+        {isOpen && (
+          <ul className="flex flex-col gap-0.5">
+            {node.children.map((child) => (
+              <Row
+                key={child.path}
+                node={child}
+                depth={depth + 1}
+                selected={selected}
+                onSelect={onSelect}
+                collapsed={collapsed}
+                onToggle={onToggle}
+              />
+            ))}
+          </ul>
+        )}
+      </li>
+    );
+  }
+
+  const isSelected = node.index === selected;
+  const f = node.file;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onSelect(node.index)}
+        title={node.path}
+        className={
+          "flex w-full items-center gap-2 rounded-md py-2 pr-2.5 text-left transition-colors " +
+          (isSelected ? "bg-[var(--sel-bg)] text-foreground" : "hover:bg-muted/60")
+        }
+        // The status letter slot replaces the chevron's space at this
+        // depth, so files line up visually with folder names.
+        style={{ paddingLeft: indent + 6 + /* chevron */ 14 - /* status w */ 12 }}
+      >
+        <span
+          className={
+            "w-3 shrink-0 font-mono text-[10px] font-semibold " +
+            statusColor(f.status)
+          }
+        >
+          {statusLetter(f.status)}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+          {node.name}
+        </span>
+        {f.additions > 0 && (
+          <span className="font-mono text-[10px] text-success">
+            +{f.additions}
+          </span>
+        )}
+        {f.deletions > 0 && (
+          <span className="font-mono text-[10px] text-destructive">
+            −{f.deletions}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+/* ─── helpers ──────────────────────────────────────────── */
+
+function Chevron({ open }: { open: boolean }) {
+  // 10×10 caret. CSS rotation lets one element handle both states
+  // and animate cleanly if we later add transition-transform.
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 10 10"
+      className={"shrink-0 text-ink-faint transition-transform " + (open ? "rotate-90" : "")}
+      aria-hidden="true"
+    >
+      <path d="M3 1.5 L7 5 L3 8.5" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
