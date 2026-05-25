@@ -128,3 +128,19 @@
     @apply font-sans;
     }
 }
+
+/* CodeMirror @codemirror/merge sizing.
+ * MergeView and EditorView default to height: auto, which collapses
+ * to zero when the mount has no intrinsic height. Force a usable
+ * viewport. Fine-tune in M5 when the real conflict UI lands. */
+.cm-mount-base .cm-editor {
+  max-height: 16rem;
+}
+.cm-mount-merge .cm-mergeView {
+  min-height: 18rem;
+  max-height: 32rem;
+}
+.cm-mount-merge .cm-editor {
+  min-height: 18rem;
+  max-height: 32rem;
+}

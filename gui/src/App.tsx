@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { ConflictView } from "@/components/ConflictView";
 import { RepoPicker } from "@/components/RepoPicker";
 import { StackTree } from "@/components/StackTree";
 import {
@@ -117,7 +118,7 @@ function App() {
       <header className="mt-10 flex flex-col items-center gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">stackd</h1>
-          <Badge variant="secondary">v0.0.0 · M0 Day 2</Badge>
+          <Badge variant="secondary">v0.0.0 · M0 Day 3</Badge>
         </div>
         <StatusBanner status={status} />
       </header>
@@ -167,6 +168,13 @@ function App() {
             </span>
             <span className="font-mono text-2xl tabular-nums">{tickCount ?? "—"}</span>
           </div>
+        </Card>
+
+        <Card
+          title="3-way merge spike"
+          subtitle="M0 Day 3 — CodeMirror MergeView against fixture conflict files"
+        >
+          <ConflictView />
         </Card>
       </section>
     </main>
