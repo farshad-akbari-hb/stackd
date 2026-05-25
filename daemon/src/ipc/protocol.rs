@@ -355,3 +355,31 @@ fn default_trunk() -> String {
 fn default_strategy() -> String {
     "squash".into()
 }
+
+/// `history.list_merges` — returns terminal merge ops for one repo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryListMergesParams {
+    /// Repo to filter on. When None, the daemon uses the active repo
+    /// (defaulting to "" if nothing's active — yields an empty list).
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    /// Max rows to return. Capped server-side at 200 to keep responses
+    /// bounded; defaults to 50.
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Skip the first N rows. Defaults to 0.
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+/// `history.prune` — deletes terminal merge ops finished before
+/// `before_iso` (RFC 3339). Returns `{ deleted: u32 }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryPruneParams {
+    pub before_iso: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryPruneResult {
+    pub deleted: u32,
+}

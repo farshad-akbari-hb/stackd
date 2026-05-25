@@ -5,6 +5,7 @@
 
 pub mod commits;
 pub mod diff;
+pub mod history;
 pub mod pr;
 pub mod repos;
 pub mod review;
@@ -12,6 +13,7 @@ pub mod stack;
 
 pub use commits::BranchCommit;
 pub use diff::{DiffMode, FileDiff, FileStatus};
+pub use history::{MergeHistoryEntry, MergedPrEntry};
 pub use pr::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
 pub use review::{DraftComment, ReviewComment, ReviewEvent, ReviewThread};
@@ -60,5 +62,7 @@ mod tests {
         DraftComment::export(&cfg).expect("export DraftComment");
         BranchCommit::export(&cfg).expect("export BranchCommit");
         pr::ChecksCounts::export(&cfg).expect("export ChecksCounts");
+        MergeHistoryEntry::export(&cfg).expect("export MergeHistoryEntry");
+        MergedPrEntry::export(&cfg).expect("export MergedPrEntry");
     }
 }

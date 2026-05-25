@@ -52,3 +52,8 @@ octocrab = "0.51"
 # bundle-the-schema-into-the-binary pattern.
 rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+
+# RFC 3339 timestamp formatting for journal records. Already in the
+# dependency graph transitively (octocrab); listing it explicitly so
+# the merge driver doesn't hand-roll its own formatter.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

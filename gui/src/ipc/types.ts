@@ -47,6 +47,8 @@ export type { ReviewThread } from "./generated/ReviewThread";
 export type { ReviewComment } from "./generated/ReviewComment";
 export type { ReviewEvent } from "./generated/ReviewEvent";
 export type { DraftComment } from "./generated/DraftComment";
+export type { MergeHistoryEntry } from "./generated/MergeHistoryEntry";
+export type { MergedPrEntry } from "./generated/MergedPrEntry";
 
 export interface StackUpdatedData {
   repo_path: string;

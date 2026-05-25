@@ -15,19 +15,20 @@ use tokio::sync::mpsc;
 use super::events::{Event, EventBus};
 use super::protocol::{
     BranchCheckoutParams, BranchCommitsParams, BranchCreateParams, BranchOpResultJson,
-    BranchSubmitParams, BranchUpDownParams, EventNotification, MergeRunHappyPathParams,
-    MergeStartStackParams, Notification, PingResult, PrDiffParams, PrPostCommentParams,
-    PrReviewThreadsParams, PrSubmitReviewParams, ReposAddParams, ReposRemoveParams,
-    ReposSetActiveParams, ReposSetParams, ReposSetResult, RestackContinueResult,
-    RestackResolveParams, RestackResolveResult, RestackStartParams, RpcError, SubscribeParams,
-    SubscribeResult,
+    BranchSubmitParams, BranchUpDownParams, EventNotification, HistoryListMergesParams,
+    HistoryPruneParams, HistoryPruneResult, MergeRunHappyPathParams, MergeStartStackParams,
+    Notification, PingResult, PrDiffParams, PrPostCommentParams, PrReviewThreadsParams,
+    PrSubmitReviewParams, ReposAddParams, ReposRemoveParams, ReposSetActiveParams,
+    ReposSetParams, ReposSetResult, RestackContinueResult, RestackResolveParams,
+    RestackResolveResult, RestackStartParams, RpcError, SubscribeParams, SubscribeResult,
 };
 use crate::app::AppState;
 use crate::branches::{self, BranchOpResult, RestackScope};
 use crate::diff;
 use crate::merge;
+use crate::repos::persistence::id_for_path;
 use crate::restack;
-use stackd_shared::{DiffMode, ReviewEvent};
+use stackd_shared::{DiffMode, MergeHistoryEntry, MergedPrEntry, ReviewEvent};
 
 static SUBSCRIPTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -78,6 +79,8 @@ pub async fn dispatch(
         "branch.commits" => handle_branch_commits(params, ctx).await,
         "stack.submit" => handle_stack_submit(ctx).await,
         "restack.start" => handle_restack_start(params, ctx).await,
+        "history.list_merges" => handle_history_list_merges(params, ctx).await,
+        "history.prune" => handle_history_prune(params, ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -672,6 +675,89 @@ async fn handle_pr_diff(
         .await
         .map_err(|e| RpcError::internal(format!("compute_diff: {e}")))?;
     serde_json::to_value(diffs).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+/// Server-side cap so a chatty client can't pull megabytes of history
+/// in one call. 200 is well above any realistic "show me my last few"
+/// page; pagination via `offset` is available for deeper digs.
+const HISTORY_MAX_LIMIT: u32 = 200;
+const HISTORY_DEFAULT_LIMIT: u32 = 50;
+
+async fn handle_history_list_merges(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let p: HistoryListMergesParams = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("history.list_merges params: {e}")))?,
+        None => HistoryListMergesParams { repo_id: None, limit: None, offset: None },
+    };
+
+    let repo_id = match p.repo_id {
+        Some(id) if !id.is_empty() => id,
+        _ => match ctx.app.repos.active_path().await {
+            Some(path) => id_for_path(&path),
+            None => return Ok(serde_json::json!([])),
+        },
+    };
+
+    let limit = p.limit.unwrap_or(HISTORY_DEFAULT_LIMIT).min(HISTORY_MAX_LIMIT);
+    let offset = p.offset.unwrap_or(0);
+
+    let rows = ctx
+        .app
+        .journal
+        .list_merge_history(&repo_id, limit, offset)
+        .await
+        .map_err(|e| RpcError::internal(format!("list_merge_history: {e}")))?;
+
+    let entries: Vec<MergeHistoryEntry> = rows
+        .into_iter()
+        .map(|r| MergeHistoryEntry {
+            id: r.id,
+            repo_id: r.repo_id,
+            repo_path: r.repo_path,
+            trunk: r.trunk,
+            strategy: r.strategy,
+            started_at: r.started_at,
+            finished_at: r.finished_at,
+            state: r.state,
+            last_error: r.last_error,
+            prs: r
+                .prs
+                .into_iter()
+                .map(|pr| MergedPrEntry {
+                    seq: pr.seq,
+                    branch: pr.branch,
+                    pr_number: pr.pr_number,
+                    finished_at: pr.finished_at,
+                })
+                .collect(),
+        })
+        .collect();
+
+    serde_json::to_value(entries).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_history_prune(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let HistoryPruneParams { before_iso } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("history.prune params: {e}")))?,
+        None => return Err(RpcError::invalid_params("history.prune requires params")),
+    };
+
+    let deleted = ctx
+        .app
+        .journal
+        .prune_history(&before_iso)
+        .await
+        .map_err(|e| RpcError::internal(format!("prune_history: {e}")))?;
+
+    let result = HistoryPruneResult { deleted };
+    serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
 }
 
 /// Pumps events from the broadcast bus to the connection writer.

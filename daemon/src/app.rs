@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
+use chrono::{Duration, SecondsFormat, Utc};
 
 use crate::github::{
     auth_token_from_gh, GhClient, MockGhClient, MockReviewClient, OctocrabGhClient,
@@ -58,6 +59,25 @@ impl AppState {
         if let Err(err) = merge::recover_in_flight(&journal, &events).await {
             tracing::warn!(?err, "in-flight recovery failed");
         }
+
+        // Optional retention sweep: if STACKD_HISTORY_RETAIN_DAYS is set
+        // and parses, drop merge_ops older than that many days. Unset or
+        // invalid → no-op (the journal keeps everything by default).
+        if let Some(days) = retain_days_from_env() {
+            let cutoff = Utc::now() - Duration::days(days as i64);
+            let cutoff_iso = cutoff.to_rfc3339_opts(SecondsFormat::Secs, true);
+            match journal.prune_history(&cutoff_iso).await {
+                Ok(0) => {
+                    tracing::debug!(retain_days = days, "history retention sweep: nothing to prune");
+                }
+                Ok(n) => {
+                    tracing::info!(retain_days = days, pruned = n, "history retention sweep");
+                }
+                Err(err) => {
+                    tracing::warn!(?err, retain_days = days, "history retention sweep failed");
+                }
+            }
+        }
         Arc::new(Self {
             repos: Registry::new(events.clone(), gh),
             events,
@@ -79,6 +99,26 @@ impl AppState {
     #[allow(dead_code)]
     pub async fn active_repo_path(&self) -> Option<PathBuf> {
         self.repos.active_path().await
+    }
+}
+
+/// Parse `STACKD_HISTORY_RETAIN_DAYS` as a positive integer. Returns
+/// `None` for unset / empty / non-numeric / zero / negative values so
+/// callers can treat "no opt-in" and "bad input" the same way (don't
+/// prune).
+fn retain_days_from_env() -> Option<u32> {
+    let raw = std::env::var("STACKD_HISTORY_RETAIN_DAYS").ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.parse::<u32>() {
+        Ok(0) => None,
+        Ok(n) => Some(n),
+        Err(_) => {
+            tracing::warn!(value = trimmed, "STACKD_HISTORY_RETAIN_DAYS is not a positive integer; ignoring");
+            None
+        }
     }
 }
 

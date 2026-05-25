@@ -137,6 +137,7 @@ async fn inv3_recovery_marks_open_ops_failed_at_restart() {
         .record_op_start(&MergeOpRecord {
             id: id.clone(),
             repo_path: "/tmp/r".into(),
+            repo_id: "repo-test".into(),
             trunk: "main".into(),
             strategy: "squash".into(),
             started_at: "2026-01-01T00:00:00Z".into(),

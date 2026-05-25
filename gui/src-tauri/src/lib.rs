@@ -253,6 +253,30 @@ async fn merge_run_happy_path(
     state.call("merge.run_happy_path", Some(params)).await
 }
 
+#[tauri::command]
+async fn history_list_merges(
+    repo_id: Option<String>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({
+        "repo_id": repo_id,
+        "limit": limit,
+        "offset": offset,
+    });
+    state.call("history.list_merges", Some(params)).await
+}
+
+#[tauri::command]
+async fn history_prune(
+    before_iso: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({ "before_iso": before_iso });
+    state.call("history.prune", Some(params)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -308,7 +332,9 @@ pub fn run() {
             branch_checkout,
             branch_submit,
             stack_submit,
-            restack_start
+            restack_start,
+            history_list_merges,
+            history_prune
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

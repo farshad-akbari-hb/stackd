@@ -14,9 +14,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use anyhow::Result;
+use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::adapter::{GhAdapter, GsAdapter};
@@ -24,6 +24,7 @@ use super::fsm::{FsmState, Step};
 use super::lock::{self, LabelAdapter};
 use crate::ipc::{Event, EventBus};
 use crate::journal::{Journal, MergeOpRecord, PerBranchRecord};
+use crate::repos::persistence::id_for_path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StackMergeRequest {
@@ -97,12 +98,14 @@ pub async fn merge_stack(
 ) -> Result<StackMergeResult> {
     let op_id = Journal::new_op_id();
     let now = now_iso();
+    let repo_id = id_for_path(Path::new(&request.repo_path));
 
     // Journal the op start *before* doing anything externally.
     journal
         .record_op_start(&MergeOpRecord {
             id: op_id.clone(),
             repo_path: request.repo_path.clone(),
+            repo_id,
             trunk: request.trunk.clone(),
             strategy: request.strategy.clone(),
             started_at: now.clone(),
@@ -312,13 +315,12 @@ async fn finish(
 }
 
 fn now_iso() -> String {
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    // Stable RFC3339 without pulling chrono into the merge crate
-    // (rusqlite gives us a Result; we already have it elsewhere).
-    format!("@{now}")
+    // RFC 3339 with second precision and a `Z` suffix so the journal's
+    // text columns sort lexicographically by time. The previous
+    // `@<unix_seconds>` format also sorted, but broke any tooling that
+    // expected ISO 8601 (and the schema comment promised ISO 8601).
+    // v1->v2 migration rewrites any leftover `@<n>` rows on open.
+    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 fn parse_owner_repo(_path: impl AsRef<str>) -> Option<String> {
@@ -462,6 +464,7 @@ mod tests {
             .record_op_start(&MergeOpRecord {
                 id: id.clone(),
                 repo_path: "/tmp/r".into(),
+                repo_id: id_for_path(Path::new("/tmp/r")),
                 trunk: "main".into(),
                 strategy: "squash".into(),
                 started_at: now_iso(),

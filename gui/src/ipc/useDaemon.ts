@@ -19,6 +19,7 @@ import type {
   DiffMode,
   FileDiff,
   MergeHappyPathResult,
+  MergeHistoryEntry,
   MergeRequest,
   PingResult,
   RepoList,
@@ -60,6 +61,12 @@ export interface UseDaemonResult {
   reposSetActive: (id: string) => Promise<void>;
   prDiff: (branch: string, against: string, mode: DiffMode) => Promise<FileDiff[]>;
   branchCommits: (branch: string, parent: string) => Promise<BranchCommit[]>;
+  historyListMerges: (opts?: {
+    repoId?: string;
+    limit?: number;
+    offset?: number;
+  }) => Promise<MergeHistoryEntry[]>;
+  historyPrune: (beforeIso: string) => Promise<{ deleted: number }>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -187,6 +194,22 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     [],
   );
 
+  const historyListMerges = useCallback(
+    async (opts: { repoId?: string; limit?: number; offset?: number } = {}) =>
+      invoke<MergeHistoryEntry[]>("history_list_merges", {
+        repoId: opts.repoId ?? null,
+        limit: opts.limit ?? null,
+        offset: opts.offset ?? null,
+      }),
+    [],
+  );
+
+  const historyPrune = useCallback(
+    async (beforeIso: string) =>
+      invoke<{ deleted: number }>("history_prune", { beforeIso }),
+    [],
+  );
+
   return {
     status,
     ping,
@@ -203,5 +226,7 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     reposSetActive,
     prDiff,
     branchCommits,
+    historyListMerges,
+    historyPrune,
   };
 }
