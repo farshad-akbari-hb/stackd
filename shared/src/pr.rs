@@ -27,6 +27,21 @@ pub struct PullRequest {
     /// snapshots without the field deserialize cleanly.
     #[serde(default)]
     pub body: Option<String>,
+    /// Per-check counts (pass / fail / pending). Populated by the
+    /// GitHub poller via `GET /repos/{o}/{r}/commits/{sha}/check-runs`
+    /// for each PR's head SHA. Zeros when there's no CI configured
+    /// or the API call fails — degrades gracefully so the UI just
+    /// hides the badges.
+    #[serde(default)]
+    pub checks: ChecksCounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "gui/src/ipc/generated/ChecksCounts.ts")]
+pub struct ChecksCounts {
+    pub pass: u32,
+    pub fail: u32,
+    pub pending: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]

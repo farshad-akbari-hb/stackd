@@ -18,7 +18,7 @@
  * Settings during phase 7 — for now defaults to mono.
  */
 
-import type { Branch, Stack } from "@/ipc";
+import type { Branch, ChecksCounts, Stack } from "@/ipc";
 
 /* ── ordering ────────────────────────────────────────────────
  * Stack is a tree with a single trunk; in the common stacked-PR
@@ -169,7 +169,11 @@ function BranchCard({
           <div className="mt-2 font-mono text-[12px] text-ink-faint">trunk</div>
         )}
         {showSecondary && !isTrunk && branch.pr && (
-          <ChecksRow ciState={branch.pr.ci_state} updatedIso={branch.pr.last_updated} />
+          <ChecksRow
+            checks={branch.pr.checks}
+            ciState={branch.pr.ci_state}
+            updatedIso={branch.pr.last_updated}
+          />
         )}
       </div>
       {isCurrent && (
@@ -181,35 +185,62 @@ function BranchCard({
   );
 }
 
-/* ── PR check status + relative-updated line ─────────────────
- * Design source `pipeline.jsx` renders pass / fail / pending
- * COUNTS in three colored chips. Our daemon currently exposes
- * the aggregated CiState only (SUCCESS / PENDING / FAILURE /
- * NONE), not per-check counts. We render a single semantic
- * chip + relative time — the same column shape so the daemon
- * can add counts later without a UI rewrite.
+/* ── PR check counts + relative-updated line ─────────────────
+ * Matches the design source's three-colored count pattern
+ * (●N pass · ●N fail · ●N pending) with the relative time on
+ * the right. Counts come from the daemon's per-PR
+ * `/check-runs` fetch (see daemon/src/github/client.rs
+ * fetch_checks). When every count is zero, falls back to the
+ * single-state ci_state chip — that covers PRs without CI
+ * configured and the period before the first poll completes.
  */
 function ChecksRow({
+  checks,
   ciState,
   updatedIso,
 }: {
+  checks: ChecksCounts;
   ciState: CiState;
   updatedIso: string;
 }) {
-  const chip = chipFor(ciState);
+  const total = checks.pass + checks.fail + checks.pending;
+  const fallback = chipFor(ciState);
   return (
     <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
-      {chip && (
-        <span className="inline-flex items-center gap-1">
-          <span
-            className={"size-[5px] rounded-full " + chip.dot}
-            aria-hidden="true"
-          />
-          {chip.label}
-        </span>
+      {total > 0 ? (
+        <>
+          {checks.pass > 0 && (
+            <Count color="bg-success" value={checks.pass} />
+          )}
+          {checks.fail > 0 && (
+            <Count color="bg-destructive" value={checks.fail} />
+          )}
+          {checks.pending > 0 && (
+            <Count color="bg-warning" value={checks.pending} />
+          )}
+        </>
+      ) : (
+        fallback && (
+          <span className="inline-flex items-center gap-1">
+            <span
+              className={"size-[5px] rounded-full " + fallback.dot}
+              aria-hidden="true"
+            />
+            {fallback.label}
+          </span>
+        )
       )}
       <span className="ml-auto text-ink-faint">{relativeShort(updatedIso)}</span>
     </div>
+  );
+}
+
+function Count({ color, value }: { color: string; value: number }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={"size-[5px] rounded-full " + color} aria-hidden="true" />
+      {value}
+    </span>
   );
 }
 

@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
-use stackd_shared::{CiState, MergeableState, PrState, PullRequest};
+use octocrab::params::repos::Commitish;
+use stackd_shared::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
+use tokio::task::JoinSet;
 
 /// Owner/repo coordinate parsed from a GitHub remote URL.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -145,6 +147,9 @@ impl GhClient for OctocrabGhClient {
         // from the plan §3 Week 2 is deferred — REST is plenty for a
         // few-PR stack and easier to debug. Tracked as D12.
         let mut out = HashMap::new();
+        // (head_ref, head_sha) pairs we'll fan out the per-PR
+        // check-run fetches over after the list completes.
+        let mut to_fetch_checks: Vec<(String, String)> = Vec::new();
         let mut page: u32 = 1;
         loop {
             let prs = self
@@ -160,8 +165,10 @@ impl GhClient for OctocrabGhClient {
             let items_len = prs.items.len();
             for pr in prs.items.into_iter() {
                 let head_ref = pr.head.ref_field.clone();
+                let head_sha = pr.head.sha.clone();
                 if let Some(mapped) = map_octocrab_pr(pr) {
-                    out.insert(head_ref, mapped);
+                    out.insert(head_ref.clone(), mapped);
+                    to_fetch_checks.push((head_ref, head_sha));
                 }
             }
             if items_len < 100 {
@@ -169,8 +176,88 @@ impl GhClient for OctocrabGhClient {
             }
             page += 1;
         }
+
+        // Parallel fan-out of per-PR check-run fetches. Each adds one
+        // REST request; for an N-PR stack at the 15s active cadence
+        // that's N+1 requests per poll. GitHub's authenticated rate
+        // limit is 5000/hr so we're well within budget even for
+        // double-digit stacks. Errors are non-fatal: a failed fetch
+        // leaves the PR's ChecksCounts at default (zeros), which the
+        // UI hides.
+        let mut tasks: JoinSet<(String, ChecksCounts)> = JoinSet::new();
+        for (head_ref, sha) in to_fetch_checks {
+            let client = self.client.clone();
+            let owner = coord.owner.clone();
+            let repo = coord.repo.clone();
+            tasks.spawn(async move {
+                let counts = fetch_checks(&client, &owner, &repo, &sha).await;
+                (head_ref, counts)
+            });
+        }
+        while let Some(joined) = tasks.join_next().await {
+            if let Ok((head_ref, counts)) = joined {
+                if let Some(pr) = out.get_mut(&head_ref) {
+                    pr.checks = counts;
+                }
+            }
+        }
         Ok(out)
     }
+}
+
+/// `GET /repos/{owner}/{repo}/commits/{sha}/check-runs` → ChecksCounts.
+/// On any error returns `ChecksCounts::default()` so the caller can
+/// keep going.
+async fn fetch_checks(
+    client: &octocrab::Octocrab,
+    owner: &str,
+    repo: &str,
+    sha: &str,
+) -> ChecksCounts {
+    let result = client
+        .checks(owner, repo)
+        .list_check_runs_for_git_ref(Commitish(sha.to_string()))
+        .per_page(100u8)
+        .send()
+        .await;
+    match result {
+        Ok(list) => aggregate_checks(&list.check_runs),
+        Err(err) => {
+            tracing::debug!(%err, sha, "check-runs fetch failed");
+            ChecksCounts::default()
+        }
+    }
+}
+
+fn aggregate_checks(runs: &[octocrab::models::checks::CheckRun]) -> ChecksCounts {
+    let mut c = ChecksCounts::default();
+    for r in runs {
+        // octocrab 0.51's CheckRun doesn't carry the raw `status`
+        // string — we infer from `completed_at`. No completion ↔ still
+        // running. With completion, fall through to `conclusion`.
+        if r.completed_at.is_none() {
+            c.pending = c.pending.saturating_add(1);
+            continue;
+        }
+        // conclusion ∈ {success, failure, neutral, cancelled,
+        // skipped, timed_out, action_required, null}. Mirror GitHub's
+        // UI: neutral + skipped are treated as pass; null on a
+        // completed run is rare and we keep it as pending so the UI
+        // doesn't flash green incorrectly.
+        let Some(conclusion) = r.conclusion.as_deref() else {
+            c.pending = c.pending.saturating_add(1);
+            continue;
+        };
+        match conclusion {
+            "failure" | "timed_out" | "cancelled" | "action_required" => {
+                c.fail = c.fail.saturating_add(1);
+            }
+            _ => {
+                c.pass = c.pass.saturating_add(1);
+            }
+        }
+    }
+    c
 }
 
 /// Translate octocrab's PullRequest into the shared shape.
@@ -209,6 +296,10 @@ fn map_octocrab_pr(pr: octocrab::models::pulls::SimplePullRequest) -> Option<Pul
         mergeable,
         last_updated: pr.updated_at.to_rfc3339(),
         body: pr.body,
+        // Filled in by list_open_prs after the per-PR check-runs
+        // fetch; default zeros let the UI hide the row gracefully
+        // until the fetch lands.
+        checks: ChecksCounts::default(),
     })
 }
 

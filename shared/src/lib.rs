@@ -10,7 +10,7 @@ pub mod review;
 pub mod stack;
 
 pub use diff::{DiffMode, FileDiff, FileStatus};
-pub use pr::{CiState, MergeableState, PrState, PullRequest};
+pub use pr::{ChecksCounts, CiState, MergeableState, PrState, PullRequest};
 pub use repos::{RepoList, RepoSummary};
 pub use review::{ReviewComment, ReviewEvent, ReviewThread};
 pub use stack::{Branch, Stack};
