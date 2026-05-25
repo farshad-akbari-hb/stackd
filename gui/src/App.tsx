@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ConflictView } from "@/components/ConflictView";
 import { MergeBottomPr } from "@/components/MergeBottomPr";
+import { MergeConfirmDialog, type MergeTarget } from "@/components/MergeConfirmDialog";
 import { MergeProgress } from "@/components/MergeProgress";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { PrDetail } from "@/components/PrDetail";
@@ -30,6 +31,7 @@ import { RepoPicker } from "@/components/RepoPicker";
 import { RepoSidebar } from "@/components/RepoSidebar";
 import { StackTree } from "@/components/StackTree";
 import { TopBar } from "@/components/TopBar";
+import { useSettings } from "@/hooks/useSettings";
 import {
   useDaemon,
   type DaemonEvent,
@@ -51,6 +53,9 @@ function App() {
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingTargets, setPendingTargets] = useState<MergeTarget[]>([]);
+  const { settings } = useSettings();
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("stackd:onboarding-dismissed") === "1";
@@ -93,40 +98,65 @@ function App() {
     [reposAdd, refreshStack],
   );
 
-  const onMergeStack = useCallback(async () => {
-    if (!stack) return;
-    // Bottom-up order: trunk's child first, then its child, ...
-    const ordered: { branch: string; pr_number: number }[] = [];
+  /** Walk the active stack bottom-up, collecting (branch, pr_number)
+   *  pairs in merge order. Skips branches without an associated PR. */
+  const buildMergeTargets = useCallback((): MergeTarget[] => {
+    if (!stack) return [];
+    const ordered: MergeTarget[] = [];
     const visit = (name: string) => {
       const b = stack.branches.find((x) => x.name === name);
-      if (!b || !b.pr) return;
-      ordered.push({ branch: b.name, pr_number: b.pr.number });
+      if (!b) return;
+      if (b.pr) ordered.push({ branch: b.name, pr_number: b.pr.number });
       for (const child of b.children) visit(child);
     };
     const trunk = stack.branches.find((b) => b.name === stack.trunk);
     if (trunk) {
       for (const c of trunk.children) visit(c);
     }
-    if (ordered.length === 0) {
+    return ordered;
+  }, [stack]);
+
+  /** Actually fire the IPC. Used by both the mock-mode immediate path
+   *  and the real-mode "Confirm" callback in MergeConfirmDialog. */
+  const runMerge = useCallback(
+    async (targets: MergeTarget[], useMock: boolean) => {
+      if (!stack || targets.length === 0) return;
+      setMerging(true);
+      setMergeOpen(true);
+      try {
+        await invoke("merge_start_stack", {
+          branches: targets,
+          trunk: stack.trunk,
+          strategy: settings.mergeStrategy,
+          useMock,
+          mockDependents: [],
+        });
+      } catch (e) {
+        console.error("merge failed", e);
+      } finally {
+        setMerging(false);
+      }
+    },
+    [stack, settings.mergeStrategy],
+  );
+
+  const onMergeStack = useCallback(() => {
+    const targets = buildMergeTargets();
+    if (targets.length === 0) {
       alert("No PRs in this stack to merge.");
       return;
     }
-    setMerging(true);
-    setMergeOpen(true);
-    try {
-      await invoke("merge_start_stack", {
-        branches: ordered,
-        trunk: stack.trunk,
-        strategy: "squash",
-        useMock: true,
-        mockDependents: [],
-      });
-    } catch (e) {
-      console.error("merge failed", e);
-    } finally {
-      setMerging(false);
+    if (settings.enableRealMerges) {
+      // Real mode: stage the targets, open the confirm dialog. The
+      // dialog's "Confirm" button calls runMerge(targets, false).
+      setPendingTargets(targets);
+      setConfirmOpen(true);
+    } else {
+      // Mock mode: skip the dialog. The recording mock makes this
+      // safe to do without a guard.
+      void runMerge(targets, true);
     }
-  }, [stack]);
+  }, [buildMergeTargets, settings.enableRealMerges, runMerge]);
 
   const showOnboarding = !onboardingDismissed && status === "connected" && !stack;
 
@@ -169,8 +199,17 @@ function App() {
                   selectedBranch={selectedBranch}
                   onSelectBranch={setSelectedBranch}
                 />
-                <Button onClick={onMergeStack} disabled={merging} size="sm">
-                  {merging ? "Merging…" : "Merge stack (mock mode)"}
+                <Button
+                  onClick={onMergeStack}
+                  disabled={merging}
+                  size="sm"
+                  variant={settings.enableRealMerges ? "destructive" : "default"}
+                >
+                  {merging
+                    ? "Merging…"
+                    : settings.enableRealMerges
+                      ? "Merge stack (REAL — confirm next)"
+                      : "Merge stack (mock mode)"}
                 </Button>
               </div>
             ) : (
@@ -180,6 +219,14 @@ function App() {
             )}
           </Card>
           <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
+          <MergeConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            targets={pendingTargets}
+            trunk={stack?.trunk ?? "main"}
+            strategy={settings.mergeStrategy}
+            onConfirm={() => runMerge(pendingTargets, false)}
+          />
           <CommandPalette stack={stack} onSelectBranch={setSelectedBranch} />
 
           {stack && selectedBranch && (

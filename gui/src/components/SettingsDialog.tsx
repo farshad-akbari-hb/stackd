@@ -2,8 +2,9 @@
  * SettingsDialog — first cut. Per IMPLEMENTATION-PLAN.md §3 Week 3:
  * "default merge strategy, polling overrides, log level."
  *
- * For v0.1 these are local-only (localStorage). M2 wires them through
- * to daemon-side config via a `settings.set` IPC.
+ * v0.1 → v1.0: locally-persisted via useSettings (localStorage).
+ * Daemon-side respect is M2 deferral D14; today these only affect
+ * the React side (merge strategy + enableRealMerges + theme).
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -18,31 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useTheme, type Theme } from "@/hooks/useTheme";
-
-interface Settings {
-  mergeStrategy: "squash" | "merge" | "rebase";
-  pollIntervalSec: number;
-  logLevel: "error" | "warn" | "info" | "debug" | "trace";
-}
-
-const DEFAULTS: Settings = {
-  mergeStrategy: "squash",
-  pollIntervalSec: 15,
-  logLevel: "info",
-};
-
-const STORAGE_KEY = "stackd:settings";
-
-function loadSettings(): Settings {
-  if (typeof window === "undefined") return DEFAULTS;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULTS;
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
-  } catch {
-    return DEFAULTS;
-  }
-}
+import { useSettings, type LogLevel, type MergeStrategy, type Settings } from "@/hooks/useSettings";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -51,7 +28,7 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme();
-  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const { settings, replace } = useSettings();
   const [pending, setPending] = useState<Settings>(settings);
 
   useEffect(() => {
@@ -59,10 +36,9 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   }, [open, settings]);
 
   const save = useCallback(() => {
-    setSettings(pending);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
+    replace(pending);
     onOpenChange(false);
-  }, [pending, onOpenChange]);
+  }, [pending, replace, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -70,7 +46,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Local preferences. Daemon-side config arrives in M2.
+            Local preferences. Daemon-side config arrives in a later release.
           </DialogDescription>
         </DialogHeader>
 
@@ -78,11 +54,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           <Row label="Theme">
             <ThemePicker value={theme} onChange={setTheme} />
           </Row>
+
           <Row label="Default merge strategy">
             <select
               value={pending.mergeStrategy}
               onChange={(e) =>
-                setPending({ ...pending, mergeStrategy: e.target.value as Settings["mergeStrategy"] })
+                setPending({ ...pending, mergeStrategy: e.target.value as MergeStrategy })
               }
               className="rounded-md border border-border bg-background px-2 py-1 text-sm"
             >
@@ -91,6 +68,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               <option value="rebase">rebase</option>
             </select>
           </Row>
+
           <Row label="Active-repo poll interval (s)">
             <input
               type="number"
@@ -103,11 +81,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               className="w-24 rounded-md border border-border bg-background px-2 py-1 text-sm"
             />
           </Row>
+
           <Row label="Log level">
             <select
               value={pending.logLevel}
               onChange={(e) =>
-                setPending({ ...pending, logLevel: e.target.value as Settings["logLevel"] })
+                setPending({ ...pending, logLevel: e.target.value as LogLevel })
               }
               className="rounded-md border border-border bg-background px-2 py-1 text-sm"
             >
@@ -118,6 +97,29 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               ))}
             </select>
           </Row>
+
+          <div className="mt-2 flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={pending.enableRealMerges}
+                onChange={(e) =>
+                  setPending({ ...pending, enableRealMerges: e.target.checked })
+                }
+              />
+              <span className="flex flex-col gap-1">
+                <span className="font-medium">Enable real merges</span>
+                <span className="text-xs text-muted-foreground">
+                  When off, "Merge stack" routes through a recording mock —
+                  no GitHub API calls happen. Turn this on to actually merge
+                  PRs via `gh pr merge`, `gs repo sync`, etc. You'll still
+                  see a confirmation dialog with the full call sequence
+                  before anything irreversible runs.
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
 
         <DialogFooter>
