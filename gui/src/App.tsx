@@ -62,6 +62,10 @@ function App() {
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [merging, setMerging] = useState(false);
+  // Snapshot of the current run's mock flag. Captured when runMerge
+  // fires so toggling the Settings switch mid-merge doesn't change the
+  // drawer's badge for the in-flight run.
+  const [mergeUseMock, setMergeUseMock] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingTargets, setPendingTargets] = useState<MergeTarget[]>([]);
   const [restacking, setRestacking] = useState(false);
@@ -183,6 +187,7 @@ function App() {
     ) => {
       if (!stack || targets.length === 0) return;
       setMerging(true);
+      setMergeUseMock(useMock);
       setMergeOpen(true);
       try {
         await invoke("merge_start_stack", {
@@ -337,6 +342,7 @@ function App() {
               refreshing={refreshing}
               connected={status === "connected"}
               merging={merging}
+              mergeOpen={mergeOpen}
               restacking={restacking}
               realMerges={settings.enableRealMerges}
               selectedBranch={selectedBranch}
@@ -373,7 +379,11 @@ function App() {
         </ResizablePanel>
       </ResizablePanelGroup>
 
-      <MergeProgress open={mergeOpen} onOpenChange={setMergeOpen} />
+      <MergeProgress
+        open={mergeOpen}
+        onOpenChange={setMergeOpen}
+        useMock={mergeUseMock}
+      />
       <MergeConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -395,6 +405,7 @@ function StackScreen({
   refreshing,
   connected,
   merging,
+  mergeOpen,
   restacking,
   realMerges,
   selectedBranch,
@@ -412,6 +423,11 @@ function StackScreen({
   refreshing: boolean;
   connected: boolean;
   merging: boolean;
+  /** True while the MergeProgress drawer is still on screen (including
+   *  the 1.5s auto-close tail). Used to keep the Merge stack button
+   *  disabled until the previous run is fully off screen, otherwise a
+   *  re-click during the tail leaks the old log into the new run. */
+  mergeOpen: boolean;
   restacking: boolean;
   realMerges: boolean;
   selectedBranch: string | null;
@@ -467,7 +483,13 @@ function StackScreen({
             <PipelineButton
               density="wide"
               onClick={onMergeStack}
-              disabled={merging}
+              // `mergeOpen` covers the 1.5s auto-close tail: the
+              // `merging` flag flips back to false the instant the
+              // daemon invoke resolves, so without this the user can
+              // re-click while the previous drawer is still on screen.
+              // That race is exactly the "shows old log then closes"
+              // bug the user reported.
+              disabled={merging || mergeOpen}
               title={
                 realMerges
                   ? "Real merges enabled. A confirmation dialog will appear."

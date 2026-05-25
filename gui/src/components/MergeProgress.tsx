@@ -16,9 +16,23 @@
  * Auto-close: success states close the sheet after a short delay so
  * the user isn't stuck staring at "✓ merge complete". Failures stay
  * open so the error remains visible until dismissed.
+ *
+ * State lifecycle — IMPORTANT
+ *   `events`, `completed`, and `failed` survive close→reopen because
+ *   the component is always mounted (only the Sheet's visibility
+ *   toggles). Two leak paths must be guarded:
+ *     (1) Re-clicking "Merge stack" inside the 1.5s auto-close window
+ *         leaves `open` already true, so the old `[open]` reset never
+ *         fires and the new run inherits the previous log + completed
+ *         flag → the old timer closes the drawer mid-new-run.
+ *     (2) Late `merge.*` events arrive after the drawer closed,
+ *         re-populating state behind the user's back.
+ *   We wipe state on every false→true transition (tracked via ref)
+ *   AND on close. This is belt-and-suspenders so neither leak path
+ *   poisons the next run.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,11 +57,19 @@ interface StepEvent {
 interface MergeProgressProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** True when the active merge is the recording mock (no real
+   *  GitHub calls). Renders a small badge in the header so the user
+   *  isn't confused when no real PR state changes. */
+  useMock?: boolean;
 }
 
 const AUTO_CLOSE_MS = 1500;
 
-export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
+export function MergeProgress({
+  open,
+  onOpenChange,
+  useMock = false,
+}: MergeProgressProps) {
   const [events, setEvents] = useState<StepEvent[]>([]);
   const [completed, setCompleted] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -84,11 +106,23 @@ export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
     return () => window.clearTimeout(id);
   }, [open, completed, failed, onOpenChange]);
 
-  // Wipe the log when the sheet closes so a subsequent merge starts
-  // from a clean slate. Without this, a second merge appends to the
-  // first run's log.
+  // Wipe the log on BOTH transitions so a subsequent merge starts
+  // from a clean slate, regardless of how the previous run ended.
+  //
+  //   • true→false (close): the obvious case — clears state for next
+  //     time the drawer is needed.
+  //   • false→true (open): defensive — catches late `merge.*` events
+  //     that arrived while closed, and the case where the user
+  //     re-clicks "Merge stack" inside the 1.5s auto-close window
+  //     (when `open` was already true so close-reset never fired).
+  //     Without this branch, the old run's `completed` flag triggers
+  //     the auto-close effect immediately, flashing old log content
+  //     and closing the drawer mid-new-run.
+  const prevOpenRef = useRef(open);
   useEffect(() => {
-    if (!open) {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || (open && !wasOpen)) {
       setEvents([]);
       setCompleted(null);
       setFailed(null);
@@ -108,12 +142,24 @@ export function MergeProgress({ open, onOpenChange }: MergeProgressProps) {
         className="flex h-[60vh] flex-col bg-card px-6 py-5"
       >
         <SheetHeader className="shrink-0 gap-1">
-          <SheetTitle className="font-serif text-[22px] italic leading-tight text-foreground">
-            Merge progress
-          </SheetTitle>
+          <div className="flex items-center gap-2">
+            <SheetTitle className="font-serif text-[22px] italic leading-tight text-foreground">
+              Merge progress
+            </SheetTitle>
+            {useMock && (
+              <Badge
+                variant="outline"
+                className="border-border-soft font-mono text-[10px] text-muted-foreground"
+                title="Routed through the recording mock — no real gh / gs / git calls. Toggle in Settings to enable real merges."
+              >
+                mock mode
+              </Badge>
+            )}
+          </div>
           <SheetDescription className="text-[12.5px] text-muted-foreground">
-            Live FSM steps from the daemon. The sheet closes automatically
-            when the merge completes.
+            {useMock
+              ? "Recording-mock run — your PRs and branches won't change. Live FSM steps from the daemon."
+              : "Live FSM steps from the daemon. The sheet closes automatically when the merge completes."}
           </SheetDescription>
         </SheetHeader>
 
