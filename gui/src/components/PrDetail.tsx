@@ -1,22 +1,24 @@
 /**
- * PrDetail — diff viewer for one selected branch in the stack.
+ * PrDetail — diff + conversation for one selected branch.
  *
- * Layout:
- *   ┌────────────────────────────────────────────────────────────┐
- *   │ header: branch name · vs-parent / cumulative toggle        │
- *   ├──────────────┬─────────────────────────────────────────────┤
- *   │ FileTree     │ DiffViewer (Monaco)                          │
- *   └──────────────┴─────────────────────────────────────────────┘
+ * Pipeline redesign layout (matches app/pipeline.jsx > DiffViewer):
+ *   ┌─────────────────────────────────────────────────────────┐
+ *   │ Italic-serif PR title + mono meta line                  │
+ *   │ Pill tab row: Files · N    Conversation · N             │
+ *   │ Right side: vs-parent / cumulative + refresh            │
+ *   ├──────────────┬─────────────────────────────────────────┤
+ *   │ FileTree     │ DiffViewer (Monaco) — fills the pane     │
+ *   └──────────────┴─────────────────────────────────────────┘
  *
  * vs_parent diffs against the branch's parent in the gs stack;
- * cumulative diffs against the trunk.
+ * cumulative diffs against the trunk. The toggle keeps the small
+ * design footprint by living next to the refresh button — the
+ * design's prototype only ever drew one diff so this is our extension.
  */
 
 import { useCallback, useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConversationTab } from "@/components/ConversationTab";
 import { DiffViewer } from "@/components/DiffViewer";
 import { FileTree } from "@/components/FileTree";
@@ -33,9 +35,12 @@ interface PrDetailProps {
   branch: Branch;
 }
 
+type Tab = "files" | "conversation";
+
 export function PrDetail({ stack, branch }: PrDetailProps) {
   const { prDiff } = useDaemon();
   const [mode, setMode] = useState<DiffMode>("vs_parent");
+  const [tab, setTab] = useState<Tab>("files");
   const [files, setFiles] = useState<FileDiff[] | null>(null);
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -62,83 +67,171 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
     void fetchDiff();
   }, [fetchDiff]);
 
-  return (
-    <article className="flex h-full flex-col rounded-lg border border-border bg-card">
-      <header className="flex items-center gap-3 border-b border-border px-4 py-3">
-        <h2 className="font-mono text-sm font-semibold">{branch.name}</h2>
-        {branch.pr && (
-          <a
-            href={branch.pr.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-muted-foreground hover:underline"
-          >
-            #{branch.pr.number}
-          </a>
-        )}
-        <Badge variant={mode === "vs_parent" ? "default" : "outline"} className="ml-auto">
-          <button
-            onClick={() => setMode("vs_parent")}
-            disabled={mode === "vs_parent"}
-            className="text-inherit"
-          >
-            vs parent
-          </button>
-        </Badge>
-        <Badge variant={mode === "cumulative" ? "default" : "outline"}>
-          <button
-            onClick={() => setMode("cumulative")}
-            disabled={mode === "cumulative"}
-            className="text-inherit"
-          >
-            cumulative
-          </button>
-        </Badge>
-        <Button size="sm" variant="ghost" onClick={fetchDiff} disabled={loading}>
-          {loading ? "…" : "↻"}
-        </Button>
-      </header>
+  const title = branch.pr?.title ?? branch.name;
+  const fileCount = files?.length ?? 0;
 
-      <Tabs defaultValue="files" className="flex flex-1 flex-col overflow-hidden">
-        <TabsList className="mx-3 mt-2 self-start">
-          <TabsTrigger value="files">Files</TabsTrigger>
-          <TabsTrigger value="conversation">Conversation</TabsTrigger>
-        </TabsList>
-        <TabsContent value="files" className="flex-1 overflow-hidden">
-      {error ? (
-        <div className="p-4 text-sm text-destructive">{error}</div>
-      ) : !files ? (
-        <Skeleton />
-      ) : (
-        <div className="grid h-full grid-cols-[20rem_1fr] overflow-hidden">
-          <div className="overflow-y-auto border-r border-border">
-            <FileTree files={files} selected={selected} onSelect={setSelected} />
+  return (
+    <article className="flex h-full flex-col overflow-hidden">
+      {/* Header */}
+      <header className="border-b border-border-soft px-7 pt-5 pb-3.5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="truncate font-serif text-[28px] italic leading-tight text-foreground">
+              {title}
+            </h2>
+            <div className="mt-1 font-mono text-[12px] text-muted-foreground">
+              <span>{branch.name}</span>
+              {branch.pr && (
+                <>
+                  {" · "}
+                  <a
+                    href={branch.pr.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline"
+                  >
+                    #{branch.pr.number}
+                  </a>
+                </>
+              )}
+            </div>
           </div>
-          <div className="overflow-hidden">
-            {files[selected] ? (
-              <DiffViewer file={files[selected]} height="100%" />
-            ) : (
-              <Empty />
-            )}
+          <div className="flex items-center gap-1.5">
+            <PillToggle
+              active={mode === "vs_parent"}
+              onClick={() => setMode("vs_parent")}
+            >
+              vs parent
+            </PillToggle>
+            <PillToggle
+              active={mode === "cumulative"}
+              onClick={() => setMode("cumulative")}
+            >
+              cumulative
+            </PillToggle>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={fetchDiff}
+              disabled={loading}
+              className="text-muted-foreground"
+            >
+              {loading ? "…" : "↻"}
+            </Button>
           </div>
         </div>
-      )}
-        </TabsContent>
-        <TabsContent value="conversation" className="flex-1 overflow-y-auto p-3">
-          {branch.pr ? (
-            <ConversationTab
-              owner="mock"
-              repo="mock"
-              prNumber={branch.pr.number}
-            />
+
+        {/* Tabs */}
+        <div className="mt-3.5 flex gap-1">
+          <TabPill active={tab === "files"} onClick={() => setTab("files")}>
+            Files · {fileCount}
+          </TabPill>
+          <TabPill
+            active={tab === "conversation"}
+            onClick={() => setTab("conversation")}
+          >
+            Conversation
+          </TabPill>
+        </div>
+      </header>
+
+      {/* Body */}
+      <div className="flex flex-1 overflow-hidden">
+        {tab === "files" &&
+          (error ? (
+            <div className="flex-1 p-5 text-sm text-destructive">{error}</div>
+          ) : !files ? (
+            <Skeleton />
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No PR associated with this branch.
-            </p>
-          )}
-        </TabsContent>
-      </Tabs>
+            <div className="grid h-full w-full grid-cols-[220px_1fr] overflow-hidden">
+              <div className="overflow-y-auto border-r border-border-soft p-2.5">
+                <FileTree
+                  files={files}
+                  selected={selected}
+                  onSelect={setSelected}
+                />
+              </div>
+              <div className="overflow-hidden">
+                {files[selected] ? (
+                  <DiffViewer file={files[selected]} height="100%" />
+                ) : (
+                  <Empty />
+                )}
+              </div>
+            </div>
+          ))}
+
+        {tab === "conversation" && (
+          <div className="flex-1 overflow-y-auto px-7 py-5">
+            {branch.pr ? (
+              <ConversationTab
+                owner="mock"
+                repo="mock"
+                prNumber={branch.pr.number}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No PR associated with this branch.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </article>
+  );
+}
+
+/* ─── helpers ─────────────────────────────────────────────── */
+
+function TabPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={
+        "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors " +
+        (active
+          ? "border border-border bg-card text-foreground"
+          : "border border-transparent text-muted-foreground hover:text-foreground")
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
+function PillToggle({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={
+        "rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors " +
+        (active
+          ? "border-primary/40 bg-card text-foreground"
+          : "border-border-soft bg-transparent text-muted-foreground hover:text-foreground")
+      }
+    >
+      {children}
+    </button>
   );
 }
 

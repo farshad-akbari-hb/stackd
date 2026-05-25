@@ -382,11 +382,7 @@ function ReviewScreen({
       </div>
     );
   }
-  return (
-    <div className="h-full overflow-y-auto p-7">
-      <PrDetail stack={stack} branch={branch} />
-    </div>
-  );
+  return <PrDetail stack={stack} branch={branch} />;
 }
 
 function HistoryPlaceholder() {

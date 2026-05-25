@@ -1,22 +1,23 @@
 /**
- * ConversationTab — review-thread list + submit-review controls.
+ * ConversationTab — review-thread list + comment / review forms.
  *
- * v0.7: list view (one card per thread, chronological replies);
- * comment posting via a `(file, line, body)` form. Inline Monaco
- * widgets that anchor threads next to specific lines in the diff
- * are deferred to v1.0 (D24): the daemon side is complete, but the
- * widget positioning math against Monaco's viewport is fiddly and
- * doesn't ship without a real user to test it against.
+ * Pipeline restyle: section labels in mono micro-caps; thread cards
+ * with bubble layout (avatar circle + author + timestamp + body);
+ * forms in plain card surfaces. Action verbs (Approve / Request
+ * changes / Comment) use the existing destructive variant only for
+ * "request changes" — Approve is the brand primary, Comment is
+ * outline.
+ *
+ * Behaviour unchanged from M4; this is purely visual.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { ReviewEvent, ReviewThread } from "@/ipc";
+import type { ReviewComment, ReviewEvent, ReviewThread } from "@/ipc";
 
 interface ConversationTabProps {
   owner: string;
@@ -32,7 +33,11 @@ interface DraftComment {
 
 const EMPTY_DRAFT: DraftComment = { file_path: "", line: 1, body: "" };
 
-export function ConversationTab({ owner, repo, prNumber }: ConversationTabProps) {
+export function ConversationTab({
+  owner,
+  repo,
+  prNumber,
+}: ConversationTabProps) {
   const [threads, setThreads] = useState<ReviewThread[]>([]);
   const [draft, setDraft] = useState<DraftComment>(EMPTY_DRAFT);
   const [reviewBody, setReviewBody] = useState("");
@@ -102,63 +107,60 @@ export function ConversationTab({ owner, repo, prNumber }: ConversationTabProps)
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">Threads ({threads.length})</h3>
+        <SectionLabel>Threads · {threads.length}</SectionLabel>
         {threads.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No threads yet.</p>
+          <p className="text-[13px] text-muted-foreground">No threads yet.</p>
         ) : (
           threads.map((t) => <ThreadCard key={t.id} thread={t} />)
         )}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-md border border-border p-3">
-        <h4 className="text-sm font-medium">Add comment</h4>
+      <section className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4">
+        <SectionLabel>Add a comment</SectionLabel>
         <div className="flex items-center gap-2">
           <Input
             placeholder="file path"
             value={draft.file_path}
             onChange={(e) => setDraft({ ...draft, file_path: e.target.value })}
-            className="flex-1"
+            className="flex-1 font-mono text-[12px]"
           />
           <Input
             type="number"
             min={1}
             value={draft.line}
             onChange={(e) =>
-              setDraft({ ...draft, line: Math.max(1, Number(e.target.value) || 1) })
+              setDraft({
+                ...draft,
+                line: Math.max(1, Number(e.target.value) || 1),
+              })
             }
-            className="w-24"
+            className="w-20 font-mono text-[12px]"
           />
         </div>
         <Textarea
           placeholder="Comment body…"
           value={draft.body}
           onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+          className="min-h-20"
         />
-        <Button size="sm" onClick={postComment} disabled={busy}>
+        <Button size="sm" onClick={postComment} disabled={busy} className="self-start">
           Post comment
         </Button>
       </section>
 
-      <section className="flex flex-col gap-2 rounded-md border border-border p-3">
-        <h4 className="text-sm font-medium">Submit review</h4>
+      <section className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4">
+        <SectionLabel>Submit a review</SectionLabel>
         <Textarea
           placeholder="Summary (optional)…"
           value={reviewBody}
           onChange={(e) => setReviewBody(e.target.value)}
+          className="min-h-20"
         />
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => submit("APPROVE")} disabled={busy}>
             Approve
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={() => submit("REQUEST_CHANGES")}
-            disabled={busy}
-          >
-            Request changes
           </Button>
           <Button
             size="sm"
@@ -168,33 +170,90 @@ export function ConversationTab({ owner, repo, prNumber }: ConversationTabProps)
           >
             Comment
           </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => submit("REQUEST_CHANGES")}
+            disabled={busy}
+          >
+            Request changes
+          </Button>
         </div>
       </section>
 
-      {status && <p className="text-xs text-muted-foreground">{status}</p>}
+      {status && (
+        <p className="text-[11px] text-muted-foreground">{status}</p>
+      )}
     </div>
+  );
+}
+
+/* ─── building blocks ───────────────────────────────────── */
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="font-mono text-[11px] tracking-[0.04em] text-ink-faint uppercase">
+      {children}
+    </h3>
   );
 }
 
 function ThreadCard({ thread }: { thread: ReviewThread }) {
   return (
-    <article className="rounded-md border border-border bg-card p-3">
-      <header className="flex items-center gap-2">
-        <code className="text-xs">{thread.file_path}:{thread.line}</code>
-        {thread.is_resolved && <Badge variant="secondary">resolved</Badge>}
-        {thread.is_outdated && <Badge variant="outline">outdated</Badge>}
+    <article className="rounded-lg border border-border bg-card p-4">
+      <header className="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <code className="font-mono">
+          on {thread.file_path}:{thread.line}
+        </code>
+        {thread.is_resolved && (
+          <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">
+            resolved
+          </span>
+        )}
+        {thread.is_outdated && (
+          <span className="rounded border border-border-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-faint">
+            outdated
+          </span>
+        )}
       </header>
-      <ul className="mt-2 flex flex-col gap-2">
-        {thread.comments.map((c) => (
-          <li key={c.id} className="flex flex-col gap-1 rounded border border-border p-2">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-medium">{c.author}</span>
-              <span className="text-muted-foreground">{c.created_at}</span>
-            </div>
-            <p className="whitespace-pre-wrap text-sm">{c.body}</p>
+      <ul className="mt-3 flex flex-col gap-3">
+        {thread.comments.map((c, i) => (
+          <li
+            key={c.id}
+            className={
+              i > 0
+                ? "border-t border-border-soft pt-3"
+                : ""
+            }
+          >
+            <Bubble comment={c} />
           </li>
         ))}
       </ul>
     </article>
+  );
+}
+
+function Bubble({ comment }: { comment: ReviewComment }) {
+  const initial = comment.author.slice(0, 1).toLowerCase();
+  return (
+    <div className="flex gap-3">
+      <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[12px] font-semibold text-primary-foreground">
+        {initial}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[13px] font-semibold text-foreground">
+            {comment.author}
+          </span>
+          <span className="text-[11px] text-ink-faint">
+            {comment.created_at}
+          </span>
+        </div>
+        <p className="mt-1 text-[13.5px] leading-relaxed whitespace-pre-wrap text-foreground">
+          {comment.body}
+        </p>
+      </div>
+    </div>
   );
 }

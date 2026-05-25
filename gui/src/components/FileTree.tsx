@@ -1,12 +1,12 @@
 /**
- * FileTree — list of changed files with +/- counts and status.
+ * FileTree — list of changed files (Pipeline redesign).
  *
- * v0.2: flat list (no folder grouping). Folder grouping is M5
- * polish once we add the command palette and need a unified tree
- * widget anyway.
+ * Flat list (no folder grouping) — matches the design's left rail
+ * for the Review screen. Selected row gets the brand-soft `--sel-bg`
+ * background; status letter is one of the design's semantic colors
+ * (success / warning / destructive); +/- counts are tabular.
  */
 
-import { Badge } from "@/components/ui/badge";
 import type { FileDiff, FileStatus } from "@/ipc";
 
 interface FileTreeProps {
@@ -18,30 +18,45 @@ interface FileTreeProps {
 export function FileTree({ files, selected, onSelect }: FileTreeProps) {
   if (files.length === 0) {
     return (
-      <p className="px-3 py-2 text-xs text-muted-foreground">
+      <p className="px-2.5 py-2 text-[11px] text-muted-foreground">
         No files changed.
       </p>
     );
   }
   return (
-    <ul className="flex flex-col">
+    <ul className="flex flex-col gap-0.5">
       {files.map((f, i) => (
         <li key={(f.new_path ?? f.old_path ?? "") + i}>
           <button
             onClick={() => onSelect(i)}
             className={
-              "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted/50 " +
-              (i === selected ? "bg-muted" : "")
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors " +
+              (i === selected
+                ? "bg-[var(--sel-bg)] text-foreground"
+                : "hover:bg-muted/60")
             }
           >
-            <StatusGlyph status={f.status} />
-            <span className="truncate font-mono">
+            <span
+              className={
+                "w-3 shrink-0 font-mono text-[10px] font-semibold " +
+                statusColor(f.status)
+              }
+            >
+              {statusLetter(f.status)}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
               {f.new_path ?? f.old_path ?? "(unknown)"}
             </span>
-            <span className="ml-auto flex items-center gap-1 font-mono">
-              <span className="text-emerald-600 dark:text-emerald-400">+{f.additions}</span>
-              <span className="text-rose-600 dark:text-rose-400">-{f.deletions}</span>
-            </span>
+            {f.additions > 0 && (
+              <span className="font-mono text-[10px] text-success">
+                +{f.additions}
+              </span>
+            )}
+            {f.deletions > 0 && (
+              <span className="font-mono text-[10px] text-destructive">
+                −{f.deletions}
+              </span>
+            )}
           </button>
         </li>
       ))}
@@ -49,11 +64,18 @@ export function FileTree({ files, selected, onSelect }: FileTreeProps) {
   );
 }
 
-function StatusGlyph({ status }: { status: FileStatus }) {
-  if (status === "ADDED") return <Badge variant="secondary">A</Badge>;
-  if (status === "DELETED") return <Badge variant="destructive">D</Badge>;
-  if (status === "RENAMED") return <Badge variant="outline">R</Badge>;
-  if (status === "COPIED") return <Badge variant="outline">C</Badge>;
-  if (status === "MODE_ONLY") return <Badge variant="outline">T</Badge>;
-  return <Badge variant="outline">M</Badge>;
+function statusLetter(s: FileStatus): string {
+  if (s === "ADDED") return "A";
+  if (s === "MODIFIED") return "M";
+  if (s === "DELETED") return "D";
+  if (s === "RENAMED") return "R";
+  if (s === "COPIED") return "C";
+  if (s === "MODE_ONLY") return "T";
+  return "·";
+}
+
+function statusColor(s: FileStatus): string {
+  if (s === "ADDED") return "text-success";
+  if (s === "DELETED") return "text-destructive";
+  return "text-warning";
 }
