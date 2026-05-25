@@ -100,12 +100,15 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
 
   // Post-mount nudge mirroring App.tsx's sidebar fix: heal stale
   // persisted layouts that fell below the (now higher) minSize.
+  //
+  // ⚠️ v4: numeric `resize(N)` = N PIXELS. Strings default to %.
+  // The template literal is load-bearing.
   useEffect(() => {
     const panel = reviewFilesRef.current;
     if (!panel) return;
     const size = panel.getSize().asPercentage;
     if (size > 0 && size < REVIEW_FILES_MIN_PCT) {
-      panel.resize(REVIEW_FILES_MIN_PCT);
+      panel.resize(`${REVIEW_FILES_MIN_PCT}%`);
     }
   }, []);
 
@@ -215,9 +218,11 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
               <ResizablePanel
                 panelRef={reviewFilesRef}
                 id="review-files"
-                defaultSize={20}
-                minSize={REVIEW_FILES_MIN_PCT}
-                maxSize={50}
+                // ⚠️ v4 unit rule (see App.tsx note): numbers = pixels,
+                // strings = percent. We want percent.
+                defaultSize="20%"
+                minSize={`${REVIEW_FILES_MIN_PCT}%`}
+                maxSize="50%"
               >
                 <div className="h-full overflow-y-auto border-r border-border-soft p-3">
                   <FileTree
@@ -228,7 +233,7 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
                 </div>
               </ResizablePanel>
               <ResizableHandle />
-              <ResizablePanel id="review-diff" defaultSize={80}>
+              <ResizablePanel id="review-diff" defaultSize="80%">
                 <div className="h-full overflow-hidden">
                   {files[selected] ? (
                     <DiffViewer file={files[selected]} height="100%" />

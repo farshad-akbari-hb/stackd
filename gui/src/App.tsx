@@ -259,12 +259,16 @@ function App() {
   // defensive clamp (or react-resizable-panels v4 doesn't re-clamp
   // on restore against the live minSize), force the sidebar up to
   // SIDEBAR_MIN_PCT. 0 = explicitly collapsed; leave that alone.
+  //
+  // ⚠️ v4 unit rule: numeric `resize(N)` = N PIXELS. Strings without
+  // an explicit unit default to PERCENT. We want percent, so the
+  // template literal is load-bearing — don't "simplify" to a number.
   useEffect(() => {
     const panel = sidebarRef.current;
     if (!panel) return;
     const size = panel.getSize().asPercentage;
     if (size > 0 && size < SIDEBAR_MIN_PCT) {
-      panel.resize(SIDEBAR_MIN_PCT);
+      panel.resize(`${SIDEBAR_MIN_PCT}%`);
     }
   }, []);
 
@@ -305,11 +309,17 @@ function App() {
         <ResizablePanel
           panelRef={sidebarRef}
           id="sidebar"
-          defaultSize={SIDEBAR_MIN_PCT}
-          minSize={SIDEBAR_MIN_PCT}
-          maxSize={30}
+          // ⚠️ react-resizable-panels v4 unit rule (from dist .d.ts):
+          //   numeric N    → N PIXELS
+          //   string "N"   → N percent
+          //   string "N%"  → N percent (explicit, our convention)
+          // Passing 14 here resized the sidebar to 14 PIXELS, which is
+          // the bug we kept "fixing" — see SIDEBAR_MIN_PCT comment.
+          defaultSize={`${SIDEBAR_MIN_PCT}%`}
+          minSize={`${SIDEBAR_MIN_PCT}%`}
+          maxSize="30%"
           collapsible
-          collapsedSize={0}
+          collapsedSize="0%"
           // v4 has no onCollapse/onExpand events — derive from
           // onResize. asPercentage hits 0 exactly when collapsed.
           onResize={(s) => setSidebarCollapsed(s.asPercentage === 0)}
@@ -317,7 +327,7 @@ function App() {
           <SidebarShell screen={screen} onScreen={setScreen} status={status} />
         </ResizablePanel>
         <ResizableHandle />
-        <ResizablePanel id="main" defaultSize={86}>
+        <ResizablePanel id="main" defaultSize="86%">
           <main className="h-full overflow-hidden">
           {screen === "stack" && (
             <StackScreen
