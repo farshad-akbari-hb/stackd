@@ -72,9 +72,9 @@ export function PipelineTimeline({
 
   return (
     <div className="relative py-5">
-      {/* horizontal connector line */}
+      {/* horizontal connector line — design spec: 2px */}
       <div
-        className="absolute left-6 right-6 top-1/2 h-px -translate-y-1/2 bg-border"
+        className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-border"
         aria-hidden="true"
       />
       <div
@@ -133,7 +133,8 @@ function BranchCard({
     >
       <div
         className={
-          "rounded-[10px] bg-card px-3.5 py-3 transition-shadow " +
+          // Design spec: padding 14px / 14px / 12px (top, lr, bottom).
+          "rounded-[10px] bg-card px-3.5 pt-3.5 pb-3 transition-all duration-150 " +
           (isCurrent
             ? "border border-primary shadow-[0_0_0_3px_var(--brand-soft)]"
             : "border border-border")
@@ -160,12 +161,15 @@ function BranchCard({
           )}
         </div>
         {showSecondary && !isTrunk && branch.pr?.title && (
-          <div className="mt-2 truncate text-[12px] leading-snug text-muted-foreground">
+          <div className="mt-2 truncate text-[12px] leading-[1.45] text-muted-foreground">
             {branch.pr.title}
           </div>
         )}
         {showSecondary && isTrunk && (
           <div className="mt-2 font-mono text-[12px] text-ink-faint">trunk</div>
+        )}
+        {showSecondary && !isTrunk && branch.pr && (
+          <ChecksRow ciState={branch.pr.ci_state} updatedIso={branch.pr.last_updated} />
         )}
       </div>
       {isCurrent && (
@@ -175,4 +179,55 @@ function BranchCard({
       )}
     </button>
   );
+}
+
+/* ── PR check status + relative-updated line ─────────────────
+ * Design source `pipeline.jsx` renders pass / fail / pending
+ * COUNTS in three colored chips. Our daemon currently exposes
+ * the aggregated CiState only (SUCCESS / PENDING / FAILURE /
+ * NONE), not per-check counts. We render a single semantic
+ * chip + relative time — the same column shape so the daemon
+ * can add counts later without a UI rewrite.
+ */
+function ChecksRow({
+  ciState,
+  updatedIso,
+}: {
+  ciState: CiState;
+  updatedIso: string;
+}) {
+  const chip = chipFor(ciState);
+  return (
+    <div className="mt-2.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+      {chip && (
+        <span className="inline-flex items-center gap-1">
+          <span
+            className={"size-[5px] rounded-full " + chip.dot}
+            aria-hidden="true"
+          />
+          {chip.label}
+        </span>
+      )}
+      <span className="ml-auto text-ink-faint">{relativeShort(updatedIso)}</span>
+    </div>
+  );
+}
+
+function chipFor(ci: CiState): { dot: string; label: string } | null {
+  if (ci === "SUCCESS") return { dot: "bg-success", label: "checks pass" };
+  if (ci === "FAILURE") return { dot: "bg-destructive", label: "failing" };
+  if (ci === "PENDING") return { dot: "bg-warning", label: "running" };
+  return null;
+}
+
+function relativeShort(iso: string): string {
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return "";
+  const dSec = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (dSec < 60) return `${dSec}s`;
+  const dMin = Math.round(dSec / 60);
+  if (dMin < 60) return `${dMin}m`;
+  const dHr = Math.round(dMin / 60);
+  if (dHr < 24) return `${dHr}h`;
+  return `${Math.round(dHr / 24)}d`;
 }

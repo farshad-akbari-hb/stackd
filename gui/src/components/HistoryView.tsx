@@ -47,7 +47,7 @@ export function HistoryView({ stack }: HistoryViewProps) {
 
   return (
     <div className="h-full overflow-y-auto px-7 py-6">
-      <h2 className="text-[26px] text-foreground">History</h2>
+      <h2 className="text-[26px] tracking-[-0.3px] text-foreground">History</h2>
       <p className="mt-1.5 max-w-xl text-[13px] text-muted-foreground">
         Recent pull-request activity on the active stack. Full per-branch
         commit log will arrive once the daemon exposes it.
@@ -62,7 +62,7 @@ export function HistoryView({ stack }: HistoryViewProps) {
           {rows.map((r, i) => (
             <div
               key={i}
-              className="grid grid-cols-[80px_1fr_220px_90px] items-baseline gap-5 border-b border-border-soft py-3.5"
+              className="grid grid-cols-[100px_1fr_200px_90px] items-baseline gap-[18px] border-b border-border-soft py-3.5"
             >
               <span className="font-mono text-[12px] text-primary">
                 {r.sha}

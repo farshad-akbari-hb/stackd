@@ -24,7 +24,7 @@ export function TopBar() {
         <span className="text-primary">
           <PipeLogo color="currentColor" />
         </span>
-        <span className="text-[15px] font-semibold tracking-[-0.01em]">Stackd</span>
+        <span className="text-[15px] font-semibold tracking-[-0.3px]">Stackd</span>
       </div>
 
       <div className="flex-1" />

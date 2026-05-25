@@ -43,7 +43,8 @@ export function BranchDetail({ stack, branch, onOpenReview }: BranchDetailProps)
   }
 
   return (
-    <div className="border-t border-border-soft px-7 pt-6 pb-7">
+    // Design padding: 20 / 28 / 24 (top / lr / bottom).
+    <div className="border-t border-border-soft px-7 pt-5 pb-6">
       <Header branch={branch} onOpenReview={onOpenReview} />
       <FileList stack={stack} branch={branch} />
     </div>
@@ -60,10 +61,11 @@ function Header({
   const title = branch.pr?.title ?? branch.name;
   const updated = branch.pr?.last_updated;
   const updatedText = updated ? relativeTime(updated) : null;
+  // Design: header marginBottom 10, gap 16, alignItems baseline.
   return (
-    <div className="mb-3 flex items-start justify-between gap-4">
+    <div className="mb-2.5 flex items-baseline justify-between gap-4">
       <div className="min-w-0">
-        <h3 className="font-serif text-[28px] italic leading-tight text-foreground">
+        <h3 className="font-serif text-[28px] italic leading-tight tracking-[-0.3px] text-foreground">
           {title}
         </h3>
         <div className="mt-1 truncate font-mono text-[12px] text-muted-foreground">
@@ -125,11 +127,12 @@ function FileList({ stack, branch }: { stack: Stack; branch: Branch }) {
             return (
               <li
                 key={path}
-                className="flex items-center gap-3 border-b border-border-soft py-1.5 font-mono text-[12.5px] last:border-b-0"
+                // Design: padding 6 0, gap 10.
+                className="flex items-center gap-2.5 border-b border-border-soft py-1.5 font-mono text-[12.5px] last:border-b-0"
               >
                 <span
                   className={
-                    "w-3 shrink-0 font-semibold " + statusColor(f.status)
+                    "w-3.5 shrink-0 font-semibold " + statusColor(f.status)
                   }
                 >
                   {statusLetter(f.status)}

@@ -290,7 +290,7 @@ function StackScreen({
               <> · refreshed {formatRelative(lastRefreshAt)}</>
             )}
           </div>
-          <h1 className="mt-1.5 text-[36px] leading-[1.1] text-foreground">
+          <h1 className="mt-1.5 text-[36px] leading-[1.1] tracking-[-0.6px] text-foreground">
             {stack ? humanizeStackTitle(stack) : "No stack selected"}
           </h1>
         </div>

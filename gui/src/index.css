@@ -203,7 +203,9 @@
     @apply font-sans;
   }
   /* Display copy reads editorial by default. Pipeline uses Instrument
-   * Serif italic for big titles; opting in per-component is too noisy. */
+   * Serif italic for big titles. Per-site tracking utilities
+   * (tracking-[-0.3px], -0.6px, -0.8px) override this default so the
+   * design's scaled values land. */
   h1, h2 {
     font-family: var(--font-serif);
     font-style: italic;

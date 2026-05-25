@@ -84,7 +84,7 @@ export function OnboardingScreen({
       <div className="flex w-full max-w-md flex-col items-center text-center">
         <PipelineGlyph />
 
-        <h2 className="mt-6 font-serif text-[38px] italic leading-tight tracking-[-0.02em] text-foreground">
+        <h2 className="mt-6 font-serif text-[38px] italic leading-tight tracking-[-0.8px] text-foreground">
           No repository yet.
         </h2>
         <p className="mt-2.5 max-w-sm text-[14px] leading-relaxed text-muted-foreground">

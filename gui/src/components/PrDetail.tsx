@@ -72,11 +72,11 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
 
   return (
     <article className="flex h-full flex-col overflow-hidden">
-      {/* Header */}
-      <header className="border-b border-border-soft px-7 pt-5 pb-3.5">
+      {/* Header — design padding: 18 / 28 / 14 */}
+      <header className="border-b border-border-soft px-7 pt-[18px] pb-3.5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="truncate font-serif text-[28px] italic leading-tight text-foreground">
+            <h2 className="truncate font-serif text-[28px] italic leading-tight tracking-[-0.5px] text-foreground">
               {title}
             </h2>
             <div className="mt-1 font-mono text-[12px] text-muted-foreground">
@@ -144,7 +144,7 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
             <Skeleton />
           ) : (
             <div className="grid h-full w-full grid-cols-[220px_1fr] overflow-hidden">
-              <div className="overflow-y-auto border-r border-border-soft p-2.5">
+              <div className="overflow-y-auto border-r border-border-soft p-3">
                 <FileTree
                   files={files}
                   selected={selected}

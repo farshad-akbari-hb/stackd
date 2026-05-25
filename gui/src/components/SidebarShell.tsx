@@ -48,8 +48,8 @@ export function SidebarShell({
   const canAdd = status === "connected";
   return (
     <aside className="flex h-full flex-col border-r border-border-soft bg-background">
-      {/* Repository section */}
-      <div className="flex flex-col gap-3 px-4 py-4">
+      {/* Repository section. Design padding: 16 / 16 / 8 (top / lr / bottom). */}
+      <div className="flex flex-col gap-3 px-4 pt-4 pb-2">
         <Overline>Repository</Overline>
         <RepoSidebar />
         <RepoPicker onSelect={onAddRepo} disabled={!canAdd} />
@@ -65,7 +65,8 @@ export function SidebarShell({
               key={n.id}
               onClick={() => onScreen(n.id)}
               className={
-                "w-full rounded-md border px-3 py-1.5 text-left text-[13px] transition-colors " +
+                // Design: padding 7px 10px, borderRadius 6px.
+                "w-full rounded-md border px-2.5 py-[7px] text-left text-[13px] transition-colors " +
                 (active
                   ? "border-border-soft bg-card font-semibold text-foreground"
                   : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground")
@@ -118,8 +119,8 @@ function UserPill({ status }: { status: DaemonStatus }) {
         ? "bg-warning"
         : "bg-destructive";
   return (
-    <div className="flex items-center gap-3 border-t border-border-soft px-4 py-3">
-      <div className="flex size-7 items-center justify-center rounded-full bg-primary text-[12px] font-semibold text-primary-foreground">
+    <div className="flex items-center gap-2.5 border-t border-border-soft px-3.5 py-3">
+      <div className="flex size-[26px] items-center justify-center rounded-full bg-primary text-[12px] font-semibold text-primary-foreground">
         y
       </div>
       <div className="flex min-w-0 flex-col">

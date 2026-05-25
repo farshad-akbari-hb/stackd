@@ -27,7 +27,7 @@ export function SettingsView() {
 
   return (
     <div className="h-full overflow-y-auto px-7 py-6">
-      <h2 className="text-3xl text-foreground">Settings</h2>
+      <h2 className="text-[32px] tracking-[-0.5px] text-foreground">Settings</h2>
 
       <div className="mt-6 flex max-w-2xl flex-col gap-6">
         <Section title="Appearance">
@@ -129,7 +129,9 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-2.5">
-      <h3 className="text-[17px] text-muted-foreground">{title}</h3>
+      <h3 className="font-serif text-[17px] italic font-normal text-muted-foreground">
+        {title}
+      </h3>
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         {children}
       </div>
@@ -149,7 +151,7 @@ function Row({
   return (
     <div
       className={
-        "flex items-center justify-between gap-4 px-4 py-3 text-[13.5px] text-foreground " +
+        "flex items-center justify-between gap-4 px-4 py-[13px] text-[13.5px] text-foreground " +
         (last ? "" : "border-b border-border-soft")
       }
     >

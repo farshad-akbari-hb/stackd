@@ -30,7 +30,8 @@ export function FileTree({ files, selected, onSelect }: FileTreeProps) {
           <button
             onClick={() => onSelect(i)}
             className={
-              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors " +
+              // Design: padding 8 10, borderRadius 6 (rounded-md), marginBottom 2.
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors " +
               (i === selected
                 ? "bg-[var(--sel-bg)] text-foreground"
                 : "hover:bg-muted/60")

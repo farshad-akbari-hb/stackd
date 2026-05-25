@@ -96,9 +96,9 @@ export function MergeConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl gap-5 rounded-xl border-border bg-card p-7">
+      <DialogContent className="w-[520px] max-w-[520px] gap-5 rounded-xl border-border bg-card p-7">
         <DialogHeader className="gap-2">
-          <DialogTitle className="font-serif text-[28px] leading-tight italic tracking-[-0.01em] text-foreground">
+          <DialogTitle className="font-serif text-[32px] leading-tight italic tracking-[-0.5px] text-foreground">
             {title}
           </DialogTitle>
           <DialogDescription className="text-[13.5px] leading-relaxed text-muted-foreground">
