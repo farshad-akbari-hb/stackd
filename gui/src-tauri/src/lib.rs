@@ -252,6 +252,7 @@ async fn merge_run_happy_path(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Single shared handle. Tauri emits events globally via
             // app_handle; each callback clones what it needs.

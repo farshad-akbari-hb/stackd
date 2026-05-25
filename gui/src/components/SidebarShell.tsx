@@ -2,18 +2,21 @@
  * SidebarShell — Pipeline-redesign left rail.
  *
  * Three vertical sections:
- *   1. "Repository" overline + RepoSidebar cards + RepoPicker
+ *   1. "Repository" overline (with a small + shortcut to the
+ *      Add-repository screen) + the RepoSidebar cards
  *   2. "Views" overline + nav buttons (Stack / Review / History /
- *      Conflict / Settings / Empty)
+ *      Conflict / Settings / Add repository)
  *   3. User pill pinned to the bottom — daemon connection status
- *      (replaces the previous topbar StatusBadge)
  *
  * The width (208px) matches the Pipeline source's `sidebarWidth: 208`.
+ *
+ * Adding a repo no longer happens inline in this rail — that's the
+ * Add-repository screen's job (renamed from "Empty state"). The
+ * sidebar's + shortcut just routes there.
  */
 
-import { RepoPicker } from "@/components/RepoPicker";
-import { RepoSidebar } from "@/components/RepoSidebar";
 import type { DaemonStatus } from "@/ipc";
+import { RepoSidebar } from "@/components/RepoSidebar";
 
 export type Screen =
   | "stack"
@@ -29,30 +32,33 @@ export const NAV_ITEMS: { id: Screen; label: string }[] = [
   { id: "history", label: "History" },
   { id: "conflict", label: "Conflict" },
   { id: "settings", label: "Settings" },
-  { id: "empty", label: "Empty state" },
+  { id: "empty", label: "Add repository" },
 ];
 
 interface SidebarShellProps {
   screen: Screen;
   onScreen: (screen: Screen) => void;
-  onAddRepo: (path: string) => Promise<void>;
   status: DaemonStatus;
 }
 
-export function SidebarShell({
-  screen,
-  onScreen,
-  onAddRepo,
-  status,
-}: SidebarShellProps) {
-  const canAdd = status === "connected";
+export function SidebarShell({ screen, onScreen, status }: SidebarShellProps) {
   return (
     <aside className="flex h-full flex-col border-r border-border-soft bg-background">
       {/* Repository section. Design padding: 16 / 16 / 8 (top / lr / bottom). */}
       <div className="flex flex-col gap-3 px-4 pt-4 pb-2">
-        <Overline>Repository</Overline>
+        <div className="flex items-center justify-between">
+          <Overline>Repository</Overline>
+          <button
+            type="button"
+            onClick={() => onScreen("empty")}
+            aria-label="Add repository"
+            title="Add a repository"
+            className="-mr-1 inline-flex size-5 items-center justify-center rounded text-ink-faint hover:bg-card hover:text-foreground"
+          >
+            +
+          </button>
+        </div>
         <RepoSidebar />
-        <RepoPicker onSelect={onAddRepo} disabled={!canAdd} />
       </div>
 
       {/* Views nav — flex-1 so it expands and the user-pill sticks to bottom */}

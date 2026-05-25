@@ -174,6 +174,12 @@ function App() {
   const dismissOnboarding = useCallback(() => {
     setOnboardingDismissed(true);
     window.localStorage.setItem("stackd:onboarding-dismissed", "1");
+    // Route to Stack after the user finishes (or skips) onboarding so
+    // the newly added repo's pipeline is visible immediately. Also
+    // handles the sidebar's "Add repository" entry: completing the
+    // form returns the user to the main view instead of stranding
+    // them on the Add screen.
+    setScreen("stack");
   }, []);
 
   // Auto-flip selected branch to the stack's tip when the stack lands.
@@ -197,12 +203,7 @@ function App() {
     <div className="flex h-screen flex-col bg-background text-foreground">
       <TopBar />
       <div className="grid flex-1 grid-cols-[208px_1fr] overflow-hidden">
-        <SidebarShell
-          screen={screen}
-          onScreen={setScreen}
-          onAddRepo={onAddRepo}
-          status={status}
-        />
+        <SidebarShell screen={screen} onScreen={setScreen} status={status} />
 
         <main className="overflow-hidden">
           {screen === "stack" && (

@@ -1,21 +1,24 @@
 /**
- * OnboardingScreen / Empty state — Pipeline redesign.
+ * OnboardingScreen / Add repository — Pipeline redesign.
  *
- * Centered, sparse, editorial. Matches the design's EmptyState
- * (italic-serif headline + muted paragraph + two buttons) but keeps
- * the prerequisite checks + the path input that v1.0 still relies on
- * because we don't have OS file pickers wired here.
- *
- * Doubles as both:
+ * Doubles as:
  *   - first-launch screen (when reposList returns 0)
- *   - "Empty state" sidebar entry (always reachable)
+ *   - the "Add repository" sidebar entry (always reachable)
  *
- * The path-input field stays — Tauri's dialog plugin isn't wired in
- * for native folder pickers yet (defer to v1.1); pasting an absolute
- * path is the working path for now.
+ * Two ways to add a repo:
+ *   1. Native folder picker via tauri-plugin-dialog. Selecting a
+ *      folder populates the input AND fires onAddRepo immediately —
+ *      one click typical case.
+ *   2. Type / paste a path manually and click Open. Useful for
+ *      keyboard users and remote paths where the picker is awkward.
+ *
+ * The headline + Skip button adjust to context:
+ *   - 0 repos → "No repository yet." / Skip button visible
+ *   - 1+ repos → "Open another repository." / Skip hidden
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import { Button } from "@/components/ui/button";
 import { PipelineButton } from "@/components/PipelineButton";
@@ -53,11 +56,15 @@ export function OnboardingScreen({
   onAddRepo,
   onDismiss,
 }: OnboardingScreenProps) {
-  const { ping, status } = useDaemon();
+  const { ping, status, reposList } = useDaemon();
   const [checks, setChecks] = useState<CheckRow[]>(INITIAL_CHECKS);
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [repoCount, setRepoCount] = useState<number | null>(null);
 
+  // Best-effort liveness check; the real install checks come once
+  // the daemon exposes `system.preflight` IPC (defer to v1.1).
   useEffect(() => {
     if (status !== "connected") return;
     void ping()
@@ -69,16 +76,56 @@ export function OnboardingScreen({
       .catch(() => {});
   }, [status, ping]);
 
-  const submit = useCallback(async () => {
-    if (!path.trim()) return;
-    setBusy(true);
+  // Live repo count so the headline + Skip button match context.
+  useEffect(() => {
+    if (status !== "connected") return;
+    void reposList()
+      .then((list) => setRepoCount(list.repos.length))
+      .catch(() => {});
+  }, [status, reposList]);
+
+  const submit = useCallback(
+    async (p: string) => {
+      const trimmed = p.trim();
+      if (!trimmed) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await onAddRepo(trimmed);
+        setPath("");
+        onDismiss();
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onAddRepo, onDismiss],
+  );
+
+  /** Native folder picker. Tauri returns `string | null`. */
+  const choose = useCallback(async () => {
+    setError(null);
     try {
-      await onAddRepo(path.trim());
-      onDismiss();
-    } finally {
-      setBusy(false);
+      const picked = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "Choose a git-spice tracked repo",
+      });
+      if (typeof picked === "string" && picked.length > 0) {
+        setPath(picked);
+        await submit(picked);
+      }
+    } catch (e) {
+      setError(`Folder picker failed: ${e}`);
     }
-  }, [path, onAddRepo, onDismiss]);
+  }, [submit]);
+
+  const headline =
+    repoCount && repoCount > 0
+      ? "Open another repository."
+      : "No repository yet.";
+  const showSkip = !repoCount;
 
   return (
     <div className="flex h-full items-center justify-center px-8 py-10">
@@ -86,7 +133,7 @@ export function OnboardingScreen({
         <PipelineGlyph />
 
         <h2 className="mt-6 font-serif text-[38px] italic leading-tight tracking-[-0.8px] text-foreground">
-          No repository yet.
+          {headline}
         </h2>
         <p className="mt-2.5 max-w-sm text-[14px] leading-relaxed text-muted-foreground">
           Point Stackd at a folder managed with git-spice. We'll surface
@@ -94,25 +141,45 @@ export function OnboardingScreen({
         </p>
 
         <div className="mt-6 flex w-full max-w-sm flex-col gap-3">
+          <PipelineButton density="empty" onClick={choose} disabled={busy}>
+            Choose folder…
+          </PipelineButton>
+          <div className="flex items-center gap-2">
+            <div className="h-px flex-1 bg-border-soft" />
+            <span className="font-mono text-[10px] uppercase tracking-[0.04em] text-ink-faint">
+              or paste a path
+            </span>
+            <div className="h-px flex-1 bg-border-soft" />
+          </div>
           <div className="flex gap-2">
             <Input
               value={path}
               onChange={(e) => setPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submit(path);
+              }}
               placeholder="/absolute/path/to/repo"
               spellCheck={false}
               className="h-10 font-mono text-[12px]"
+              disabled={busy}
             />
             <PipelineButton
               density="empty"
-              onClick={submit}
+              variant="outline"
+              onClick={() => void submit(path)}
               disabled={busy || !path.trim()}
             >
               Open
             </PipelineButton>
           </div>
-          <Button variant="ghost" size="sm" onClick={onDismiss}>
-            Skip — I'll add a repo later
-          </Button>
+          {error && (
+            <p className="text-[12px] text-destructive">{error}</p>
+          )}
+          {showSkip && (
+            <Button variant="ghost" size="sm" onClick={onDismiss}>
+              Skip — I'll add a repo later
+            </Button>
+          )}
         </div>
 
         {/* Prereq checks — compact, monospaced */}
