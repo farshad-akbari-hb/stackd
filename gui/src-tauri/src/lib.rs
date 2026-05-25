@@ -53,6 +53,26 @@ async fn repos_set(path: String, state: State<'_, DaemonClient>) -> Result<Value
     state.call("repos.set", Some(params)).await
 }
 
+#[tauri::command]
+async fn restack_state(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("restack.state", None).await
+}
+
+#[tauri::command]
+async fn restack_resolve(
+    path: String,
+    content: String,
+    state: State<'_, DaemonClient>,
+) -> Result<Value, String> {
+    let params = serde_json::json!({ "path": path, "content": content });
+    state.call("restack.resolve", Some(params)).await
+}
+
+#[tauri::command]
+async fn restack_continue(state: State<'_, DaemonClient>) -> Result<Value, String> {
+    state.call("restack.continue", None).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -88,7 +108,10 @@ pub fn run() {
             daemon_ping,
             daemon_subscribe,
             stack_get,
-            repos_set
+            repos_set,
+            restack_state,
+            restack_resolve,
+            restack_continue
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

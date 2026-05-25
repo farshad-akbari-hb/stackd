@@ -118,7 +118,7 @@ function App() {
       <header className="mt-10 flex flex-col items-center gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">stackd</h1>
-          <Badge variant="secondary">v0.0.0 · M0 Day 3</Badge>
+          <Badge variant="secondary">v0.0.0 · M0 Day 4</Badge>
         </div>
         <StatusBanner status={status} />
       </header>
@@ -171,8 +171,8 @@ function App() {
         </Card>
 
         <Card
-          title="3-way merge spike"
-          subtitle="M0 Day 3 — CodeMirror MergeView against fixture conflict files"
+          title="Restack conflict"
+          subtitle="M0 Day 4 — live restack state from the daemon; fixture content when idle"
         >
           <ConflictView />
         </Card>

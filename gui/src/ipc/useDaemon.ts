@@ -18,6 +18,9 @@ import type {
   DaemonStatus,
   PingResult,
   ReposSetResult,
+  RestackContinueResult,
+  RestackResolveResult,
+  RestackState,
   Stack,
   SubscribeResult,
 } from "./types";
@@ -40,6 +43,9 @@ export interface UseDaemonResult {
   subscribe: (channel: string) => Promise<SubscribeResult>;
   stackGet: () => Promise<Stack | null>;
   reposSet: (path: string) => Promise<ReposSetResult>;
+  restackState: () => Promise<RestackState>;
+  restackResolve: (path: string, content: string) => Promise<RestackResolveResult>;
+  restackContinue: () => Promise<RestackContinueResult>;
 }
 
 export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
@@ -98,5 +104,26 @@ export function useDaemon(options: UseDaemonOptions = {}): UseDaemonResult {
     return invoke<ReposSetResult>("repos_set", { path });
   }, []);
 
-  return { status, ping, subscribe, stackGet, reposSet };
+  const restackState = useCallback(async () => {
+    return invoke<RestackState>("restack_state");
+  }, []);
+
+  const restackResolve = useCallback(async (path: string, content: string) => {
+    return invoke<RestackResolveResult>("restack_resolve", { path, content });
+  }, []);
+
+  const restackContinue = useCallback(async () => {
+    return invoke<RestackContinueResult>("restack_continue");
+  }, []);
+
+  return {
+    status,
+    ping,
+    subscribe,
+    stackGet,
+    reposSet,
+    restackState,
+    restackResolve,
+    restackContinue,
+  };
 }

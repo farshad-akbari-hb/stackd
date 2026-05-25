@@ -15,10 +15,12 @@ use tokio::sync::mpsc;
 
 use super::events::{Event, EventBus};
 use super::protocol::{
-    EventNotification, Notification, PingResult, ReposSetParams, ReposSetResult, RpcError,
-    SubscribeParams, SubscribeResult,
+    EventNotification, Notification, PingResult, ReposSetParams, ReposSetResult,
+    RestackContinueResult, RestackResolveParams, RestackResolveResult, RpcError, SubscribeParams,
+    SubscribeResult,
 };
 use crate::app::AppState;
+use crate::restack;
 
 static SUBSCRIPTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -48,6 +50,9 @@ pub async fn dispatch(
         "subscribe" => handle_subscribe(params, ctx).await,
         "stack.get" => handle_stack_get(ctx).await,
         "repos.set" => handle_repos_set(params, ctx).await,
+        "restack.state" => handle_restack_state(ctx).await,
+        "restack.resolve" => handle_restack_resolve(params, ctx).await,
+        "restack.continue" => handle_restack_continue(ctx).await,
         other => Err(RpcError::method_not_found(other)),
     }
 }
@@ -110,6 +115,79 @@ async fn handle_repos_set(
         .await
         .map_err(|e| RpcError::internal(format!("set_active_repo: {e}")))?;
     let result = ReposSetResult { path };
+    serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_restack_state(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
+    let repo = ctx
+        .app
+        .stack
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
+    let state = restack::read_state(&repo)
+        .await
+        .map_err(|e| RpcError::internal(format!("read restack state: {e}")))?;
+    serde_json::to_value(state).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_restack_resolve(
+    params: Option<Value>,
+    ctx: Arc<MethodCtx>,
+) -> Result<Value, RpcError> {
+    let RestackResolveParams { path, content } = match params {
+        Some(p) => serde_json::from_value(p)
+            .map_err(|e| RpcError::invalid_params(format!("restack.resolve params: {e}")))?,
+        None => return Err(RpcError::invalid_params("restack.resolve requires params")),
+    };
+
+    let repo = ctx
+        .app
+        .stack
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
+
+    restack::git::write_resolved(&repo, &path, &content)
+        .await
+        .map_err(|e| RpcError::internal(format!("write resolved: {e}")))?;
+
+    let remaining = restack::git::list_unmerged(&repo)
+        .await
+        .map_err(|e| RpcError::internal(format!("list unmerged: {e}")))?;
+
+    // Publish restack.updated so any UI subscriber refreshes.
+    ctx.events().publish(Event {
+        channel: "restack.state".to_string(),
+        data: serde_json::json!({
+            "remaining_conflicts": remaining.len(),
+            "last_resolved_path": path,
+        }),
+    });
+
+    let result = RestackResolveResult { remaining_conflicts: remaining.len() };
+    serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
+}
+
+async fn handle_restack_continue(ctx: Arc<MethodCtx>) -> Result<Value, RpcError> {
+    let repo = ctx
+        .app
+        .stack
+        .active_path()
+        .await
+        .ok_or_else(|| RpcError::invalid_params("no active repo; call repos.set first"))?;
+    let (exit_code, stderr) = restack::git::gs_continue(&repo)
+        .await
+        .map_err(|e| RpcError::internal(format!("gs continue: {e}")))?;
+
+    ctx.events().publish(Event {
+        channel: "restack.state".to_string(),
+        data: serde_json::json!({
+            "continue_exit_code": exit_code,
+        }),
+    });
+
+    let result = RestackContinueResult { exit_code, stderr };
     serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
 }
 

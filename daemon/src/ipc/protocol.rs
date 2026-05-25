@@ -157,3 +157,23 @@ pub struct ReposSetParams {
 pub struct ReposSetResult {
     pub path: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestackResolveParams {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestackResolveResult {
+    pub remaining_conflicts: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestackContinueResult {
+    /// Exit status of `git-spice rebase continue`.
+    pub exit_code: i32,
+    /// Stderr captured from the subprocess (informational; rebase
+    /// continue may write progress here even on success).
+    pub stderr: String,
+}

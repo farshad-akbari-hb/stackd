@@ -52,3 +52,26 @@ export interface StackUpdatedData {
 export interface ReposSetResult {
   path: string;
 }
+
+/* ---- Restack types (mirrors daemon/src/restack/state.rs) ---- */
+
+export interface ConflictFile {
+  path: string;
+  base: string | null;
+  ours: string | null;
+  theirs: string | null;
+}
+
+export type RestackState =
+  | { kind: "idle" }
+  | { kind: "conflict"; files: ConflictFile[] }
+  | { kind: "error"; message: string };
+
+export interface RestackResolveResult {
+  remaining_conflicts: number;
+}
+
+export interface RestackContinueResult {
+  exit_code: number;
+  stderr: string;
+}

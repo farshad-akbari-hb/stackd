@@ -20,6 +20,7 @@ use tracing_subscriber::EnvFilter;
 mod app;
 mod ipc;
 mod paths;
+mod restack;
 mod stack;
 
 use app::AppState;
