@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Layout } from "react-resizable-panels";
+import type { Layout, PanelImperativeHandle } from "react-resizable-panels";
 
 import { Button } from "@/components/ui/button";
 import { ConversationTab } from "@/components/ConversationTab";
@@ -43,6 +43,10 @@ interface PrDetailProps {
 
 type Tab = "files" | "conversation";
 
+/** File-list minimum (% of the Review pane width). Stale persisted
+ *  layouts that violate this floor get dropped on restore. */
+const REVIEW_FILES_MIN_PCT = 16;
+
 export function PrDetail({ stack, branch }: PrDetailProps) {
   const { prDiff } = useDaemon();
   const [mode, setMode] = useState<DiffMode>("vs_parent");
@@ -51,9 +55,13 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reviewFilesRef = useRef<PanelImperativeHandle | null>(null);
 
   // Persisted [files | diff] split. Separate key from the root
   // layout so the two splits' sizes don't trample each other.
+  //
+  // Defensive clamp mirrors App.tsx's: a stored value smaller than
+  // the current REVIEW_FILES_MIN_PCT gets the whole layout dropped.
   const initialReviewLayout = useRef<Layout | undefined>(
     (() => {
       if (typeof window === "undefined") return undefined;
@@ -61,9 +69,22 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
         const raw = window.localStorage.getItem("stackd:layout:review");
         if (!raw) return undefined;
         const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-          ? (parsed as Layout)
-          : undefined;
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          Array.isArray(parsed)
+        ) {
+          return undefined;
+        }
+        const filesPct = (parsed as Layout)["review-files"];
+        if (
+          typeof filesPct === "number" &&
+          filesPct > 0 &&
+          filesPct < REVIEW_FILES_MIN_PCT
+        ) {
+          return undefined;
+        }
+        return parsed as Layout;
       } catch {
         return undefined;
       }
@@ -74,6 +95,17 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
       window.localStorage.setItem("stackd:layout:review", JSON.stringify(layout));
     } catch {
       // ignore
+    }
+  }, []);
+
+  // Post-mount nudge mirroring App.tsx's sidebar fix: heal stale
+  // persisted layouts that fell below the (now higher) minSize.
+  useEffect(() => {
+    const panel = reviewFilesRef.current;
+    if (!panel) return;
+    const size = panel.getSize().asPercentage;
+    if (size > 0 && size < REVIEW_FILES_MIN_PCT) {
+      panel.resize(REVIEW_FILES_MIN_PCT);
     }
   }, []);
 
@@ -181,9 +213,10 @@ export function PrDetail({ stack, branch }: PrDetailProps) {
               className="h-full w-full overflow-hidden"
             >
               <ResizablePanel
+                panelRef={reviewFilesRef}
                 id="review-files"
                 defaultSize={20}
-                minSize={16}
+                minSize={REVIEW_FILES_MIN_PCT}
                 maxSize={50}
               >
                 <div className="h-full overflow-y-auto border-r border-border-soft p-3">

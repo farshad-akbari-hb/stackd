@@ -47,6 +47,12 @@ import {
   type Stack,
 } from "@/ipc";
 
+/** Sidebar minimum (% of viewport width). Bumped any time you find
+ *  the sidebar going below the readable threshold. The defensive
+ *  clamp in `initialLayout` and the post-mount nudge effect both
+ *  reference this so stale persisted layouts heal automatically. */
+const SIDEBAR_MIN_PCT = 14;
+
 function App() {
   const [stack, setStack] = useState<Stack | null>(null);
   const [stackError, setStackError] = useState<string | null>(null);
@@ -65,6 +71,12 @@ function App() {
   // react-resizable-panels v4 represents Layout as `{ [id]: number }`
   // (flex-grow values per panel id). Persist + restore manually since
   // v4 doesn't have v3's `autoSaveId`.
+  //
+  // Defensive clamp: when we bump SIDEBAR_MIN_PCT in code, any stored
+  // layout below it would otherwise stick (v4 doesn't re-clamp on
+  // restore against the current minSize). Drop the whole stored
+  // layout in that case so the panel defaults take over. 0 is the
+  // collapsed state and is preserved.
   const initialLayout = useRef<Layout | undefined>(
     (() => {
       if (typeof window === "undefined") return undefined;
@@ -73,13 +85,21 @@ function App() {
         if (!raw) return undefined;
         const parsed = JSON.parse(raw);
         if (
-          parsed &&
-          typeof parsed === "object" &&
-          !Array.isArray(parsed)
+          !parsed ||
+          typeof parsed !== "object" ||
+          Array.isArray(parsed)
         ) {
-          return parsed as Layout;
+          return undefined;
         }
-        return undefined;
+        const sidebarPct = (parsed as Layout).sidebar;
+        if (
+          typeof sidebarPct === "number" &&
+          sidebarPct > 0 &&
+          sidebarPct < SIDEBAR_MIN_PCT
+        ) {
+          return undefined;
+        }
+        return parsed as Layout;
       } catch {
         return undefined;
       }
@@ -235,6 +255,19 @@ function App() {
     return () => window.removeEventListener("stackd:toggle-sidebar", toggle);
   }, []);
 
+  // Post-mount nudge: if a stale persisted layout slipped past the
+  // defensive clamp (or react-resizable-panels v4 doesn't re-clamp
+  // on restore against the live minSize), force the sidebar up to
+  // SIDEBAR_MIN_PCT. 0 = explicitly collapsed; leave that alone.
+  useEffect(() => {
+    const panel = sidebarRef.current;
+    if (!panel) return;
+    const size = panel.getSize().asPercentage;
+    if (size > 0 && size < SIDEBAR_MIN_PCT) {
+      panel.resize(SIDEBAR_MIN_PCT);
+    }
+  }, []);
+
   // Keep the selected branch in sync with the active stack:
   //   - first load → pick the first non-trunk branch
   //   - repo switched (current selection no longer in the new stack)
@@ -272,8 +305,8 @@ function App() {
         <ResizablePanel
           panelRef={sidebarRef}
           id="sidebar"
-          defaultSize={14}
-          minSize={14}
+          defaultSize={SIDEBAR_MIN_PCT}
+          minSize={SIDEBAR_MIN_PCT}
           maxSize={30}
           collapsible
           collapsedSize={0}
